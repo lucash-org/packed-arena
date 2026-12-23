@@ -1,0 +1,5 @@
+/target/
+/ext/packed_arena_native/target/
+/*.gem
+/.bundle/
+/.DS_Store
