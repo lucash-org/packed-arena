@@ -49,3 +49,55 @@ jobs:
         run: gem build packed_arena.gemspec && gem install --local packed_arena-0.1.0.gem --no-document # zizmor: ignore[adhoc-packages]
       - name: Test the installed gem
         run: for test_file in test/*_test.rb; do ruby "$test_file"; done
+
+
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ['3.10', '3.15']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install Python build tooling
+        run: |
+          rustup toolchain install --profile minimal
+          python -m pip install maturin==1.17.0
+      - name: Build and test the Python wheel
+        working-directory: bindings/python
+        run: |
+          maturin build --release --locked --out dist
+          python -m pip install dist/*.whl
+          python -m unittest discover -s tests -v
+
+
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: Install pinned WASM tooling
+        run: |
+          rustup toolchain install --profile minimal
+          rustup target add wasm32-unknown-unknown
+          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - name: Build WebAssembly and test Node bindings
+        working-directory: bindings/wasm
+        run: |
+          cargo build --locked --release --target wasm32-unknown-unknown
+          wasm-bindgen --target nodejs --out-dir pkg/node target/wasm32-unknown-unknown/release/packed_arena_wasm.wasm
+          node tests/smoke.cjs pkg/node/packed_arena_wasm.js
+          wasm-bindgen --target web --out-dir pkg/web target/wasm32-unknown-unknown/release/packed_arena_wasm.wasm
+          node tests/web-smoke.mjs pkg/web
+          test -s pkg/node/packed_arena_wasm.d.ts
+          test -s pkg/web/packed_arena_wasm.d.ts

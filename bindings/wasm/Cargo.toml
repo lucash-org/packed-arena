@@ -1,0 +1,21 @@
+[package]
+name = "packed-arena-wasm"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95.0"
+license = "MIT"
+description = "JavaScript WebAssembly bindings for PackedArena"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+packed-arena = { path = "../.." }
+wasm-bindgen = "=0.2.130"
+js-sys = "=0.3.107"
+
+[lints.rust]
+unsafe_code = "forbid"

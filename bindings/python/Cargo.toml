@@ -1,0 +1,19 @@
+[package]
+name = "packed-arena-python"
+description = "Python binding for bounded packed expression arenas"
+repository = "https://github.com/lucash-org/packed-arena"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95.0"
+license = "MIT"
+publish = false
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+packed-arena = { path = "../.." }
+pyo3 = { version = "=0.30.1", features = ["extension-module", "abi3-py310"] }
+
+[workspace]

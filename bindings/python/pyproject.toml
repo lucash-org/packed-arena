@@ -1,0 +1,18 @@
+[build-system]
+requires = ["maturin==1.17.0"]
+build-backend = "maturin"
+
+[project]
+name = "packed-arena"
+version = "0.1.0"
+description = "Bounded packed expression arenas and structural rewrites"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+
+[project.urls]
+Repository = "https://github.com/lucash-org/packed-arena"
+
+[tool.maturin]
+python-source = "python"
+module-name = "packed_arena._native"

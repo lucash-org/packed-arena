@@ -1,10 +1,10 @@
 # PackedArena
 
-A dependency-free Rust core for bounded, packed structural expression arenas. The library is used by [Lucash](https://github.com/lucash-org/lucash)'s `std:terms` and the Ruby bindings. The fixed arena stores immutable rows of seven unsigned 32-bit words instead of one object per expression. The optional segmented compact layout uses four words for common rows and a lossless seven-word escape for wider rows. Both return exact original logical fields and stable IDs; the default stays fixed. The Ruby gem always uses the fixed layout: the compact layout and the deep rewrites are available only from Rust and the Lucash commands. This is a structural library, not a type checker, proof checker or general-purpose garbage collector.
+A dependency-free Rust core for bounded, packed structural expression arenas. The library originated in [Lucash](https://github.com/lucash-org/lucash)'s `std:terms`. The Ruby, Python, and WebAssembly bindings use the same Rust core. The fixed arena stores immutable rows of seven unsigned 32-bit words instead of one object per expression. The optional segmented compact layout uses four words for common rows and a lossless seven-word escape for wider rows. Both return exact original logical fields and stable IDs; the default stays fixed. The Ruby gem uses fixed storage; Rust, Python, and WebAssembly also offer optional compact storage. Deep rewrites are available from Rust and WebAssembly. This is a structural library, not a type checker, proof checker or general-purpose garbage collector.
 
 ## Rust
 
-Use the repository as a local Cargo dependency during development. The crate and Ruby gem are not yet published.
+Use the repository as a local Cargo dependency during development. The crate and language bindings are not yet published.
 
 ```rust
 use packed_arena::PackedArena;
@@ -19,6 +19,32 @@ fn main() -> Result<(), String> {
 ```
 
 For expression-specific structural transformations, use `PackedTerms`.
+
+## Python
+
+Build an isolated Python wheel from [bindings/python](bindings/python/README.md). The PyO3 extension uses the same Rust implementation, with fixed or compact storage and immutable Python row snapshots.
+
+```python
+from packed_arena import Terms
+
+with Terms(max_terms=10_000) as arena:
+    domain = arena.opaque(42)
+    body = arena.variable(0)
+    abstraction = arena.lambda_(domain, body)
+    assert arena[abstraction].free_depth == 0
+```
+
+## JavaScript / WebAssembly
+
+The [WebAssembly binding](bindings/wasm/README.md) builds Node.js and browser-compatible modules via wasm-bindgen. It has exact bounded IDs, detached immutable snapshots, and explicit resource limits.
+
+```js
+const { PackedArena } = require("./pkg/node/packed_arena_wasm.js");
+const arena = new PackedArena(2, 1000);
+arena.append(0, [42, 99]);
+console.log(arena.row(0)); // [42, 99]
+arena.free();
+```
 
 ## Ruby
 
