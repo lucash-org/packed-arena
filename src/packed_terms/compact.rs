@@ -1,5 +1,7 @@
 //! Segmented lossless structural row storage. The common row omits a zero third
 //! field and packs small metadata; arbitrary u32 values use an exact escape row.
+use std::mem::size_of;
+
 use crate::packed_arena::PackedArena;
 
 const CHUNK_ROWS: usize = 65_536;
@@ -33,7 +35,7 @@ impl CompactRows {
         }
         let mut segments = Vec::new();
         segments
-            .try_reserve_exact(maximum.div_ceil(CHUNK_ROWS))
+            .try_reserve_exact(maximum.saturating_add(CHUNK_ROWS - 1) / CHUNK_ROWS)
             .map_err(|_| "compact segment allocation failed")?;
         let bytes = segments
             .capacity()
@@ -183,13 +185,13 @@ pub(super) enum TermRows {
 }
 
 impl TermRows {
-    pub(super) const fn len(&self) -> usize {
+    pub(super) fn len(&self) -> usize {
         match self {
             Self::Fixed(rows) => rows.len(),
             Self::Compact(rows) => rows.len(),
         }
     }
-    pub(super) const fn row_capacity_bytes(&self) -> usize {
+    pub(super) fn row_capacity_bytes(&self) -> usize {
         match self {
             Self::Fixed(rows) => rows.row_capacity_bytes(),
             Self::Compact(rows) => rows.row_capacity_bytes(),

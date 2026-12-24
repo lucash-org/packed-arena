@@ -4,100 +4,512 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  ruby:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+      - name: Check formats and lints
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: |
+          for manifest in Cargo.toml bindings/python/Cargo.toml bindings/wasm/Cargo.toml ext/packed_arena_native/Cargo.toml; do
+            cargo fmt --manifest-path "$manifest" --check
+            cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
+          done
+          cargo doc --locked --no-deps
+          python -m pip install ruff==0.17.8
+          ruff check .
+          for file in $(git ls-files '*.rb' '*.gemspec'); do ruby -c "$file"; done
+      - name: Test the release tools
+        run: python -m unittest discover -s release/tests -v
+
+  core:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        ruby: ['3.4', '4.0']
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - name: Test the core on the pinned and the oldest supported compilers
+        run: |
+          RUSTFLAGS="-D warnings" cargo test --locked
+          oldest="$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)"
+          rustup toolchain install "$oldest" --profile minimal --no-self-update
+          cargo "+$oldest" test --locked --target-dir target/oldest
+
+  bindings-oldest-rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - name: Compile each binding with its oldest supported compiler
+        run: |
+          for binding in bindings/python bindings/wasm ext/packed_arena_native; do
+            oldest="$(sed -n 's/^rust-version = "\(.*\)"/\1/p' "$binding/Cargo.toml")"
+            rustup toolchain install "$oldest" --profile minimal --target wasm32-unknown-unknown --no-self-update
+            target="$(rustc -vV | sed -n 's/^host: //p')"
+            if [ "$binding" = bindings/wasm ]; then target=wasm32-unknown-unknown; fi
+            cargo "+$oldest" check --locked --manifest-path "$binding/Cargo.toml" --target "$target"
+          done
+
+  crate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - name: Package the crate
+        run: |
+          cargo package --locked
+          mkdir -p dist/crates
+          cp target/package/*.crate dist/crates/
+      - name: Use the packaged crate from a separate project
+        run: |
+          mkdir "$RUNNER_TEMP/crate"
+          tar -xzf dist/crates/*.crate -C "$RUNNER_TEMP/crate" --strip-components 1
+          cp -R test/consumers/rust "$RUNNER_TEMP/consumer"
+          cd "$RUNNER_TEMP/consumer"
+          cargo add packed-arena --path "$RUNNER_TEMP/crate"
+          cargo run
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-crates
+          path: dist/
+          if-no-files-found: error
+
+  source-gem:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
-          ruby-version: ${{ matrix.ruby }}
-          rubygems: '4.1.0'
+          ruby-version: '4.0'
           bundler: none
-      - name: Install Rust and Linux libclang
+      - name: Build the source gem
         run: |
-          rustup toolchain install --profile minimal && rustup toolchain install 1.95.0 --profile minimal
-          if test "${RUNNER_OS}" = Linux; then
-            # Avoid failures in the unrelated Microsoft apt feed.
-            for source in /etc/apt/sources.list.d/*; do
-              [ -f "$source" ] || continue
-              if grep -Fq 'packages.microsoft.com' "$source"; then sudo rm -f "$source"; fi
-            done
-            sudo apt-get update
-            sudo apt-get install -y libclang-dev
-          fi
-      - name: Test the core, then check the extension format, lints and lock file
-        run: |
-          cargo test --locked
-          cargo +1.95.0 test --locked
-          cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo fmt --manifest-path ext/packed_arena_native/Cargo.toml --check
-          cargo clippy --locked --manifest-path ext/packed_arena_native/Cargo.toml --target-dir target/packed-arena-native -- -D warnings
-      - name: Build the gem from this checkout, then install that local file
-        run: gem build packed_arena.gemspec && gem install --local packed_arena-0.1.0.gem --no-document # zizmor: ignore[adhoc-packages]
-      - name: Test the installed gem
-        run: for test_file in test/*_test.rb; do ruby "$test_file"; done
+          mkdir -p dist/rubygems
+          gem build packed_arena.gemspec --strict --output "dist/rubygems/packed_arena-$(python3 release/versions.py show).gem"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-rubygems-source
+          path: dist/
+          if-no-files-found: error
 
-
-  python:
+  native-gem:
+    needs: source-gem
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python: ['3.10', '3.15']
+        include:
+          - { platform: x86_64-linux-gnu, os: ubuntu-22.04 }
+          - { platform: aarch64-linux-gnu, os: ubuntu-22.04-arm }
+          - { platform: arm64-darwin, os: macos-15 }
+          - { platform: x86_64-darwin, os: macos-15-intel }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: ${{ startsWith(matrix.os, 'ubuntu') && 'symbols' || 'none' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      - uses: ./.github/actions/rust
+      - name: Link for glibc 2.17
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install cargo-zigbuild==0.25.1 ziglang==0.17.1
+          mkdir "$RUNNER_TEMP/linker"
+          cp release/gcc-for-old-glibc.sh "$RUNNER_TEMP/linker/gcc"
+          ln -s "$RUNNER_TEMP/zig/bin/cargo-zigbuild" "$RUNNER_TEMP/linker/cargo-zigbuild"
+          echo "$RUNNER_TEMP/linker" >> "$GITHUB_PATH"
+          zig="$("$RUNNER_TEMP/zig/bin/python" -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).with_name("zig"))')"
+          "$zig" version
+          echo "CARGO_ZIGBUILD_ZIG_PATH=$zig" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          python-version: ${{ matrix.python }}
-      - name: Install Python build tooling
+          name: dist-rubygems-source
+          path: dist
+      - uses: ./.github/actions/build-extension
+        with:
+          ruby-version: '3.1'
+          rubygems: '3.6.9'
+      - uses: ./.github/actions/build-extension
+        with:
+          ruby-version: '3.2'
+      - uses: ./.github/actions/build-extension
+        with:
+          ruby-version: '3.3'
+      - uses: ./.github/actions/build-extension
+        with:
+          ruby-version: '3.4'
+      - uses: ./.github/actions/build-extension
+        with:
+          ruby-version: '4.0'
+      - name: Require only glibc 2.17
+        if: runner.os == 'Linux'
         run: |
-          rustup toolchain install --profile minimal
-          python -m pip install maturin==1.17.0
-      - name: Build and test the Python wheel
-        working-directory: bindings/python
+          for library in native/*/*.so; do
+            newest="$(objdump -T "$library" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1)"
+            echo "$library $newest"
+            test "$(printf '%s\n' GLIBC_2.17 "$newest" | sort -V | tail -n 1)" = GLIBC_2.17
+          done
+      - name: Assemble the precompiled gem
+        env:
+          PLATFORM: ${{ matrix.platform }}
         run: |
-          maturin build --release --locked --out dist
-          python -m pip install dist/*.whl
-          python -m unittest discover -s tests -v
+          source_gem="$(ls dist/rubygems/*.gem)"
+          mv "$source_gem" "$RUNNER_TEMP/source.gem"
+          ruby release/native_gem.rb "$RUNNER_TEMP/source.gem" "$PLATFORM" dist/rubygems native/*/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-rubygems-${{ matrix.platform }}
+          path: dist/
+          if-no-files-found: error
 
+  native-gem-test:
+    needs: native-gem
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: x86_64-linux-gnu, os: ubuntu-latest }
+          - { platform: aarch64-linux-gnu, os: ubuntu-24.04-arm }
+          - { platform: arm64-darwin, os: macos-26 }
+          - { platform: x86_64-darwin, os: macos-26-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-rubygems-${{ matrix.platform }}
+          path: dist
+      - uses: ./.github/actions/test-native-gem
+        with:
+          ruby-version: '3.1'
+          platform: ${{ matrix.platform }}
+      - uses: ./.github/actions/test-native-gem
+        with:
+          ruby-version: '3.2'
+          platform: ${{ matrix.platform }}
+      - uses: ./.github/actions/test-native-gem
+        with:
+          ruby-version: '3.3'
+          platform: ${{ matrix.platform }}
+      - uses: ./.github/actions/test-native-gem
+        with:
+          ruby-version: '3.4'
+          platform: ${{ matrix.platform }}
+      - uses: ./.github/actions/test-native-gem
+        with:
+          ruby-version: '4.0'
+          platform: ${{ matrix.platform }}
+      - name: Test on Debian 10, which has glibc 2.28
+        if: runner.os == 'Linux'
+        env:
+          EXPECTED_PLATFORM: ${{ matrix.platform }}
+        run: |
+          EXPECTED_VERSION="$(python3 release/versions.py show)"
+          export EXPECTED_VERSION
+          docker run --rm --env EXPECTED_VERSION --env EXPECTED_PLATFORM --volume "$PWD:/work:ro" --workdir /work ruby:3.1-buster sh -ec '
+            gem install --local "dist/rubygems/packed_arena-$EXPECTED_VERSION-$EXPECTED_PLATFORM.gem" --no-document
+            for test_file in test/*_test.rb test/consumers/ruby/consumer.rb; do ruby "$test_file"; done
+          '
 
-  wasm:
+  wheel:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: x86_64 }
+          - { os: ubuntu-24.04-arm, target: aarch64 }
+          - { os: macos-15, target: aarch64 }
+          - { os: macos-15-intel, target: x86_64 }
+          - { os: windows-latest, target: x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: ${{ startsWith(matrix.os, 'ubuntu') && 'symbols' || 'none' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+      - id: rust
+        run: echo "toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          maturin-version: v1.17.0
+          rust-toolchain: ${{ steps.rust.outputs.toolchain }}
+          target: ${{ matrix.target }}
+          manylinux: '2_28'
+          args: --release --locked --manifest-path bindings/python/Cargo.toml --out dist/pypi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-pypi-${{ matrix.os }}
+          path: dist/
+          if-no-files-found: error
+
+  sdist:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: ./.github/actions/rust
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+      - name: Build the source archive
+        run: |
+          python -m pip install maturin==1.17.0
+          maturin sdist --manifest-path bindings/python/Cargo.toml --out dist/pypi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-pypi-sdist
+          path: dist/
+          if-no-files-found: error
+
+  wheel-test:
+    needs: wheel
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-pypi-${{ matrix.os }}
+          path: dist
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.9'
+      - name: Install and test the wheel on Python 3.9
+        run: |
+          EXPECTED_VERSION="$(python release/versions.py show)"
+          export EXPECTED_VERSION
+          python -m venv "$RUNNER_TEMP/wheel-3.9"
+          if [ "$RUNNER_OS" = Windows ]; then scripts=Scripts; else scripts=bin; fi
+          python="$RUNNER_TEMP/wheel-3.9/$scripts/python"
+          "$python" -m pip install --no-index --find-links dist/pypi --only-binary :all: packed-arena
+          "$python" -m unittest discover -s bindings/python/tests -v
+          "$python" test/consumers/python/consumer.py
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+      - name: Install and test the wheel on Python 3.15
+        run: |
+          EXPECTED_VERSION="$(python release/versions.py show)"
+          export EXPECTED_VERSION
+          python -m venv "$RUNNER_TEMP/wheel-3.15"
+          if [ "$RUNNER_OS" = Windows ]; then scripts=Scripts; else scripts=bin; fi
+          python="$RUNNER_TEMP/wheel-3.15/$scripts/python"
+          "$python" -m pip install --no-index --find-links dist/pypi --only-binary :all: packed-arena
+          "$python" -m unittest discover -s bindings/python/tests -v
+          "$python" test/consumers/python/consumer.py
+
+  sdist-test:
+    needs: sdist
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.9'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-pypi-sdist
+          path: dist
+      - name: Install and test the source archive
+        run: |
+          EXPECTED_VERSION="$(python release/versions.py show)"
+          export EXPECTED_VERSION
+          python -m pip install dist/pypi/*.tar.gz
+          python -m unittest discover -s bindings/python/tests -v
+          python test/consumers/python/consumer.py
+
+  npm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-      - name: Install pinned WASM tooling
+          package-manager-cache: false
+      - name: Build the npm package
         run: |
-          rustup toolchain install --profile minimal
-          rustup target add wasm32-unknown-unknown
-          cargo install wasm-bindgen-cli --version 0.2.130 --locked
-      - name: Build WebAssembly and test Node bindings
-        working-directory: bindings/wasm
+          rustup toolchain install stable --profile minimal --no-self-update
+          cargo +stable install wasm-bindgen-cli --version 0.2.130 --locked
+          (cd bindings/wasm && rustup toolchain install)
+          bindings/wasm/build-npm.sh dist/npm
+          mkdir "$RUNNER_TEMP/npm"
+          tar -xzf dist/npm/*.tgz -C "$RUNNER_TEMP/npm" --strip-components 1
+          node bindings/wasm/tests/smoke.cjs "$RUNNER_TEMP/npm/node/index.cjs"
+          node bindings/wasm/tests/web-smoke.mjs "$RUNNER_TEMP/npm/web"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-npm
+          path: dist/
+          if-no-files-found: error
+
+  npm-test:
+    needs: npm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, node: 12.17.0 }
+          - { os: ubuntu-latest, node: 18 }
+          - { os: ubuntu-latest, node: 24 }
+          - { os: ubuntu-latest, node: 26 }
+          - { os: macos-15-intel, node: 24 }
+          - { os: windows-latest, node: 24 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-npm
+          path: dist
+      - name: Install the packed tarball
         run: |
-          cargo build --locked --release --target wasm32-unknown-unknown
-          wasm-bindgen --target nodejs --out-dir pkg/node target/wasm32-unknown-unknown/release/packed_arena_wasm.wasm
-          node tests/smoke.cjs pkg/node/packed_arena_wasm.js
-          wasm-bindgen --target web --out-dir pkg/web target/wasm32-unknown-unknown/release/packed_arena_wasm.wasm
-          node tests/web-smoke.mjs pkg/web
-          test -s pkg/node/packed_arena_wasm.d.ts
-          test -s pkg/web/packed_arena_wasm.d.ts
+          cp -R test/consumers/npm "$RUNNER_TEMP/consumer"
+          tarball="$PWD/$(ls dist/npm/*.tgz)"
+          cd "$RUNNER_TEMP/consumer"
+          rm package.json package-lock.json
+          npm init --yes
+          npm install --no-audit --no-fund "$tarball"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '${{ matrix.node }}'
+          package-manager-cache: false
+      - name: Load the package with require and import
+        run: |
+          EXPECTED_VERSION="$(python3 release/versions.py show)"
+          export EXPECTED_VERSION
+          cd "$RUNNER_TEMP/consumer"
+          node require.cjs
+          node import.mjs
+
+  browser:
+    needs: npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-npm
+          path: dist
+      - name: Check types and run the package in three browser engines
+        working-directory: test/consumers/npm
+        run: |
+          npm ci --ignore-scripts
+          npm install --no-save --ignore-scripts ../../../dist/npm/*.tgz
+          npm run test:types
+          npx playwright install --with-deps chromium firefox webkit
+          npm run test:browser -- chromium firefox webkit
+
+  release-files:
+    needs:
+      - lint
+      - core
+      - bindings-oldest-rust
+      - crate
+      - source-gem
+      - native-gem
+      - native-gem-test
+      - wheel
+      - wheel-test
+      - sdist
+      - sdist-test
+      - npm
+      - npm-test
+      - browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Seal the complete set of tested files
+        run: python3 release/dist.py seal dist "$GITHUB_SHA"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: dist/
+          if-no-files-found: error

@@ -3,3 +3,6 @@
 /*.gem
 /.bundle/
 /.DS_Store
+/dist/
+/native/
+__pycache__/

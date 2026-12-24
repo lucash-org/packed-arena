@@ -1,12 +1,16 @@
 # frozen_string_literal: true
 
-require "packed_arena_native/packed_arena_native"
+require_relative "packed_arena/version"
+require_relative "packed_arena/record"
+
+precompiled = "packed_arena_native/#{RUBY_VERSION[/\A\d+\.\d+/]}/packed_arena_native"
+installed = File.directory?(File.join(__dir__, File.dirname(precompiled)))
+require installed ? precompiled : "packed_arena_native/packed_arena_native"
 
 module PackedArena
-  VERSION = "0.1.0"
-  private_constant :NativeArena
+  private_constant :NativeArena, :Record
 
-  TermRow = Data.define(:tag, :fields, :shape, :edges, :binders, :free_depth, :flags) do
+  TermRow = Record.define(:tag, :fields, :shape, :edges, :binders, :free_depth, :flags) do
     def left = fields.fetch(0)
     def right = fields.fetch(1)
 
@@ -21,7 +25,7 @@ module PackedArena
     end
   end
 
-  RewriteResult = Data.define(:term, :remaining_fuel)
+  RewriteResult = Record.define(:term, :remaining_fuel)
 
   # Owns native storage. Integer IDs are local to this arena.
   class Terms

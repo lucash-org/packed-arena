@@ -1,0 +1,14 @@
+{
+  "name": "packed-arena-consumer",
+  "private": true,
+  "scripts": {
+    "test:node": "node require.cjs && node import.mjs",
+    "test:types": "tsc --noEmit --strict --target esnext --module nodenext types.mts types-require.cts && tsc --noEmit --strict --target esnext --lib esnext,dom --module esnext --moduleResolution bundler types.mts",
+    "test:browser": "vite build && node browser-test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
+  }
+}

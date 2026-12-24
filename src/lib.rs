@@ -3,8 +3,8 @@
 pub mod packed_arena;
 pub mod packed_terms;
 
-pub use packed_arena::PackedArena;
-pub use packed_terms::{
+pub use self::packed_arena::PackedArena;
+pub use self::packed_terms::{
     CacheAdmission, ExternalKey, MAX_DEEP_DEPTH, MAX_DEPTH, MemoryUsage, PackedTerms, Shape, Term,
     TermKey,
 };

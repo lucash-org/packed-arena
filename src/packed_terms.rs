@@ -145,12 +145,12 @@ impl PackedTerms {
     }
 
     /// Number of immutable rows, including generated expressions.
-    pub const fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.records.len()
     }
 
     /// Whether no expression has been appended.
-    pub const fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.records.len() == 0
     }
 

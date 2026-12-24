@@ -1,0 +1,29 @@
+name: Build the Ruby extension
+description: Install and test the source gem on one Ruby version, then collect its compiled library.
+inputs:
+  ruby-version:
+    description: The Ruby version, as MAJOR.MINOR.
+    required: true
+  rubygems:
+    description: The RubyGems version, or default for the version that Ruby includes.
+    default: default
+runs:
+  using: composite
+  steps:
+    - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+      with:
+        ruby-version: ${{ inputs.ruby-version }}
+        rubygems: ${{ inputs.rubygems }}
+        bundler: none
+    - shell: bash
+      env:
+        ABI: ${{ inputs.ruby-version }}
+        EXPECTED_PLATFORM: ruby
+      run: |
+        EXPECTED_VERSION="$(python3 release/versions.py show)"
+        export EXPECTED_VERSION
+        gem install --local "dist/rubygems/packed_arena-$EXPECTED_VERSION.gem" --no-document
+        for test_file in test/*_test.rb test/consumers/ruby/consumer.rb; do ruby "$test_file"; done
+        mkdir -p "native/$ABI"
+        library="$(ruby -e 'require "packed_arena"; puts $LOADED_FEATURES.grep(/packed_arena_native\.(so|bundle)\z/).fetch(0)')"
+        cp "$library" "native/$ABI/"

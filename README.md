@@ -1,10 +1,36 @@
 # PackedArena
 
+[![crates.io](https://img.shields.io/crates/v/packed-arena)](https://crates.io/crates/packed-arena)
+[![RubyGems](https://img.shields.io/gem/v/packed_arena)](https://rubygems.org/gems/packed_arena)
+[![PyPI](https://img.shields.io/pypi/v/packed-arena)](https://pypi.org/project/packed-arena/)
+[![npm](https://img.shields.io/npm/v/packed-arena)](https://www.npmjs.com/package/packed-arena)
+[![CI](https://github.com/lucash-org/packed-arena/actions/workflows/ci.yml/badge.svg)](https://github.com/lucash-org/packed-arena/actions/workflows/ci.yml)
+
 A dependency-free Rust core for bounded, packed structural expression arenas. The library originated in [Lucash](https://github.com/lucash-org/lucash)'s `std:terms`. The Ruby, Python, and WebAssembly bindings use the same Rust core. The fixed arena stores immutable rows of seven unsigned 32-bit words instead of one object per expression. The optional segmented compact layout uses four words for common rows and a lossless seven-word escape for wider rows. Both return exact original logical fields and stable IDs; the default stays fixed. The Ruby gem uses fixed storage; Rust, Python, and WebAssembly also offer optional compact storage. Deep rewrites are available from Rust and WebAssembly. This is a structural library, not a type checker, proof checker or general-purpose garbage collector.
 
-## Rust
+## Install
 
-Use the repository as a local Cargo dependency during development. The crate and language bindings are not yet published.
+| Language | Command | Minimum version |
+| --- | --- | --- |
+| Rust | `cargo add packed-arena` | Rust 1.57 |
+| Ruby | `gem install packed_arena` | CRuby 3.1 |
+| Python | `pip install packed-arena` | CPython 3.9 |
+| JavaScript | `npm install packed-arena` | Node.js 12.17 |
+
+One release publishes all four packages from the same Git commit with the same version.
+
+### Tested platforms
+
+| Package | Platforms that CI tests |
+| --- | --- |
+| Rust crate | Linux x86-64, macOS arm64, Windows x86-64 |
+| Precompiled gems (Ruby 3.1 to 4.0) | Linux x86-64 and arm64 with glibc 2.28 or newer, macOS 15 and 26 on arm64 and x86-64 |
+| Python wheels (`abi3`, Python 3.9 or newer) | Linux x86-64 and arm64 with glibc 2.28 or newer, macOS arm64 and x86-64, Windows x86-64 |
+| npm package | Node.js 12.17 to 26, Chromium, Firefox, WebKit |
+
+On other platforms, `gem` and `pip` compile the source package. This needs Rust 1.85 or newer. A gem compilation also needs RubyGems 3.4 or newer, a C toolchain, and libclang. RubyGems does not check the glibc version. If Linux has glibc older than 2.17, use `gem install packed_arena --platform ruby`.
+
+## Rust
 
 ```rust
 use packed_arena::PackedArena;
@@ -22,7 +48,7 @@ For expression-specific structural transformations, use `PackedTerms`.
 
 ## Python
 
-Build an isolated Python wheel from [bindings/python](bindings/python/README.md). The PyO3 extension uses the same Rust implementation, with fixed or compact storage and immutable Python row snapshots.
+The [Python binding](bindings/python/README.md) uses the same Rust implementation, with fixed or compact storage and immutable Python row snapshots.
 
 ```python
 from packed_arena import Terms
@@ -36,10 +62,12 @@ with Terms(max_terms=10_000) as arena:
 
 ## JavaScript / WebAssembly
 
-The [WebAssembly binding](bindings/wasm/README.md) builds Node.js and browser-compatible modules via wasm-bindgen. It has exact bounded IDs, detached immutable snapshots, and explicit resource limits.
+The [WebAssembly binding](bindings/wasm/README.md) supports Node.js and browsers from one package. It has exact bounded IDs, detached immutable snapshots, and explicit resource limits.
 
 ```js
-const { PackedArena } = require("./pkg/node/packed_arena_wasm.js");
+import init, { PackedArena } from "packed-arena";
+
+await init();
 const arena = new PackedArena(2, 1000);
 arena.append(0, [42, 99]);
 console.log(arena.row(0)); // [42, 99]
@@ -48,12 +76,7 @@ arena.free();
 
 ## Ruby
 
-The source gem requires CRuby 3.4 or newer, RubyGems 4.1 or newer, Rust 1.95 or newer, a C toolchain and libclang. CI is configured for Ruby 3.4 and 4.0 on Linux and macOS, with RubyGems 4.1.0. Older RubyGems versions are not verified. Ruby 3.2 is not supported: its C headers failed with the current native extension toolchain on CI. Do not infer support for other Ruby engines or platforms. No published gem or prebuilt binary is required for development:
-
-```sh
-gem build packed_arena.gemspec
-gem install --local packed_arena-0.1.0.gem
-```
+The gem supports CRuby 3.1 or newer. It does not support other Ruby engines.
 
 ```ruby
 require "packed_arena"
@@ -103,17 +126,9 @@ The extension tells Ruby about the native memory of each arena. `ObjectSpace.mem
 
 Use the block form of `open` to release a large arena at a known time.
 
-### Rust toolchain
+### Compile the gem from source
 
-The gem contains a `rust-toolchain.toml` file that selects Rust 1.95.0. If you use `rustup`, `gem install` builds with 1.95.0 and `rustup` can download it first. `RUSTUP_TOOLCHAIN` replaces this selection.
-
-The core denies compiler warnings. A newer compiler can add a warning and stop the build. This can occur with `RUSTUP_TOOLCHAIN` or with a Cargo that `rustup` does not manage. In that case, permit the warnings:
-
-```sh
-RUSTFLAGS="--cap-lints=warn" gem install --local packed_arena-0.1.0.gem
-```
-
-On macOS, `gem install` fails if the path of the gem directory contains a symbolic link. For example, use `/private/tmp` and not `/tmp`.
+`gem install packed_arena --platform ruby` compiles the extension. On macOS, this fails if the path of the gem directory contains a symbolic link. For example, use `/private/tmp` and not `/tmp`.
 
 Advanced callers can append their own tags and fields, with a variable, opaque or composite shape:
 
@@ -132,7 +147,8 @@ end
 ```sh
 # From repository root:
 cargo test --locked
-# After building and installing the source gem into your test gem environment:
+gem build packed_arena.gemspec --output packed_arena.gem
+gem install --local packed_arena.gem
 for test_file in test/*_test.rb; do ruby "$test_file"; done
 ```
 
@@ -141,3 +157,25 @@ for test_file in test/*_test.rb; do ruby "$test_file"; done
 From the repository root, after installing the gem, run `ruby benchmark/storage.rb packed 1000000` and `ruby benchmark/storage.rb ruby 1000000` in separate processes. On macOS, `/usr/bin/time -l` adds peak RSS; on Linux use `/usr/bin/time -v`. The Ruby baseline deliberately builds raw frozen seven-word arrays and does not validate inputs or perform rewrites.
 
 On a Mac Studio (Apple Silicon, CRuby 4.0.10), three alternating runs storing one million records produced median times of 0.121 s packed versus 0.122 s raw Ruby, and median peak RSS of 47.7 MiB versus 111.8 MiB. PackedArena allocated 51 Ruby objects during the measured operation versus 1,000,012 for raw Ruby. This is a storage microbenchmark with synthetic data, not a claim about end-to-end application or rewrite speed.
+
+## Release
+
+A `v*` tag starts the [release workflow](.github/workflows/release.yml). No manual upload is necessary.
+
+1. Run `python3 release/versions.py bump MAJOR.MINOR.PATCH`. This changes every manifest.
+2. Open a pull request with the change, and merge it after CI passes.
+3. Tag the merge commit on `main`, and push the tag:
+
+   ```sh
+   version="$(python3 release/versions.py show)"
+   git tag -a "v$version" -m "Version $version"
+   git push origin "v$version"
+   ```
+
+4. Wait for the workflow to finish. It creates the GitHub release only after every registry serves the tested files and the installation tests pass.
+
+The workflow tests and publishes the same files. `SHA256SUMS` and `release.json` on the GitHub release record their checksums and commit. To check the origin of a file, run `gh attestation verify FILE --repo lucash-org/packed-arena`.
+
+If a publish job fails, correct the cause and use **Re-run failed jobs**. The workflow compares checksums, uploads only the absent files, and stops if a published file is different. Do not use **Re-run all jobs** after a partial publication, because a new build can have different checksums. If the source must change, release a new version.
+
+Each registry trusts only the `release.yml` workflow and the `release` environment of this repository. That environment accepts only `v*` tags, and a repository rule prevents changes to those tags. GitHub stores no long-lived registry token.
