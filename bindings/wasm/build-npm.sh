@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+mkdir -p "${1:?usage: build-npm.sh OUTPUT_DIRECTORY}"
+output="$(cd "$1" && pwd)"
 cd "$(dirname "$0")"
-output="$(mkdir -p "${1:?usage: build-npm.sh OUTPUT_DIRECTORY}" && cd "$1" && pwd)"
 staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT
 

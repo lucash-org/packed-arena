@@ -25,4 +25,5 @@ runs:
         gem install --local "dist/rubygems/packed_arena-$EXPECTED_VERSION.gem" --no-document
         for test_file in test/*_test.rb test/consumers/ruby/consumer.rb; do ruby "$test_file"; done
         mkdir -p "native/$ABI"
-        cp "$(ruby -e 'gem "packed_arena"; print Dir[File.join(Gem.loaded_specs["packed_arena"].extension_dir, "**/packed_arena_native.{so,bundle}")].fetch(0)')" "native/$ABI/"
+        library="$(ruby -e 'require "packed_arena"; puts $LOADED_FEATURES.grep(/packed_arena_native\.(so|bundle)\z/).fetch(0)')"
+        cp "$library" "native/$ABI/"
