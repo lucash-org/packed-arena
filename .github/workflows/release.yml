@@ -68,8 +68,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    env:
-      BOOTSTRAP: ${{ secrets.CRATES_IO_BOOTSTRAP_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,11 +97,11 @@ jobs:
           cargo package --locked --no-verify
           cmp target/package/*.crate dist/crates/*.crate
       - id: auth
-        if: steps.plan.outputs.missing != '' && env.BOOTSTRAP != 'true'
+        if: steps.plan.outputs.missing != ''
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - if: steps.plan.outputs.missing != ''
         env:
-          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || secrets.CRATES_IO_BOOTSTRAP_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: cargo publish --locked --no-verify
       - name: Confirm that the registry serves the same files
         env:
@@ -146,27 +144,13 @@ jobs:
             echo "$missing"
             echo "END_OF_FILES"
           } >> "$GITHUB_OUTPUT"
-      - name: Get credentials for the first file
-        if: steps.plan.outputs.missing != ''
+      - if: steps.plan.outputs.missing != ''
         uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
-        with:
-          owner: ${{ vars.RUBYGEMS_OWNER_ID }}
-      - name: Push the first file, which creates a new gem
-        if: steps.plan.outputs.missing != ''
-        env:
-          MISSING: ${{ steps.plan.outputs.missing }}
-        run: gem push "dist/rubygems/$(head -n 1 <<< "$MISSING")"
-      - name: Get credentials for the gem that now exists
-        if: contains(steps.plan.outputs.missing, '-gnu') || contains(steps.plan.outputs.missing, '-darwin')
-        uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
-        with:
-          owner: ${{ vars.RUBYGEMS_OWNER_ID }}
-      - name: Push the other files
-        if: steps.plan.outputs.missing != ''
+      - if: steps.plan.outputs.missing != ''
         env:
           MISSING: ${{ steps.plan.outputs.missing }}
         run: |
-          tail -n +2 <<< "$MISSING" | while read -r file; do gem push "dist/rubygems/$file"; done
+          while read -r file; do gem push "dist/rubygems/$file" < /dev/null; done <<< "$MISSING"
       - name: Confirm that the registry serves the same files
         env:
           VERSION: ${{ steps.plan.outputs.version }}
