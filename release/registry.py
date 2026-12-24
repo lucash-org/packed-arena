@@ -10,6 +10,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+RELEASE_SUFFIXES = {".crate", ".gem", ".gz", ".tgz", ".whl"}
+TEMPORARY_ERRORS = (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError)
+
 
 class RegistryError(Exception):
     """The registry state does not permit this release to continue."""
@@ -28,7 +31,9 @@ def crates_files(version, response):
 
 
 def npm_files(version, response):
-    return {f"packed-arena-{version}.tgz": response["dist"]["integrity"]}
+    if version not in response["versions"]:
+        return {}
+    return {f"packed-arena-{version}.tgz": response["versions"][version]["dist"]["integrity"]}
 
 
 def pypi_files(version, response):
@@ -51,7 +56,7 @@ def rubygems_files(version, response):
 
 REGISTRIES = {
     "crates": ("https://crates.io/api/v1/crates/packed-arena/{version}", crates_files, hexadecimal_sha256),
-    "npm": ("https://registry.npmjs.org/packed-arena/{version}", npm_files, npm_integrity),
+    "npm": ("https://registry.npmjs.org/packed-arena", npm_files, npm_integrity),
     "pypi": ("https://pypi.org/pypi/packed-arena/{version}/json", pypi_files, hexadecimal_sha256),
     "rubygems": ("https://rubygems.org/api/v1/versions/packed_arena.json", rubygems_files, hexadecimal_sha256),
 }
@@ -70,7 +75,7 @@ def fetch_json(url):
 
 def missing_files(name, version, directory, fetch=fetch_json):
     url, published_files, digest = REGISTRIES[name]
-    local = {path.name: digest(path.read_bytes()) for path in sorted(directory.iterdir()) if path.is_file()}
+    local = {path.name: digest(path.read_bytes()) for path in sorted(directory.iterdir()) if path.suffix in RELEASE_SUFFIXES}
     if not local:
         raise RegistryError(f"{directory} has no files")
     response = fetch(url.format(version=version))
@@ -85,13 +90,19 @@ def missing_files(name, version, directory, fetch=fetch_json):
 
 
 def wait_until_published(name, version, directory, fetch=fetch_json, attempts=40, pause=time.sleep):
+    problem = "no response"
     for attempt in range(attempts):
-        missing = missing_files(name, version, directory, fetch)
-        if not missing:
-            return
+        try:
+            missing = missing_files(name, version, directory, fetch)
+        except TEMPORARY_ERRORS as error:
+            problem = f"no usable response: {error}"
+        else:
+            if not missing:
+                return
+            problem = f"no {', '.join(missing)}"
         if attempt + 1 < attempts:
             pause(15)
-    raise RegistryError(f"{name} does not serve {', '.join(missing)}")
+    raise RegistryError(f"{name} has {problem}")
 
 
 def main():
@@ -107,7 +118,7 @@ def main():
             return
         for filename in missing_files(options.registry, options.version, options.directory):
             print(filename)
-    except (RegistryError, urllib.error.URLError) as error:
+    except (RegistryError, *TEMPORARY_ERRORS) as error:
         sys.exit(f"error: {error}")
 
 

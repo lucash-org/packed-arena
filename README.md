@@ -24,11 +24,11 @@ One release publishes all four packages from the same Git commit with the same v
 | Package | Platforms that CI tests |
 | --- | --- |
 | Rust crate | Linux x86-64, macOS arm64, Windows x86-64 |
-| Precompiled gems (Ruby 3.1 to 4.0) | Linux x86-64 and arm64 with glibc 2.35 or newer, macOS 15 and 26 on arm64 and x86-64 |
+| Precompiled gems (Ruby 3.1 to 4.0) | Linux x86-64 and arm64 with glibc 2.28 or newer, macOS 15 and 26 on arm64 and x86-64 |
 | Python wheels (`abi3`, Python 3.9 or newer) | Linux x86-64 and arm64 with glibc 2.28 or newer, macOS arm64 and x86-64, Windows x86-64 |
 | npm package | Node.js 12.17 to 26, Chromium, Firefox, WebKit |
 
-On other platforms, `gem` and `pip` compile the source package. This needs Rust 1.85 or newer. A gem compilation also needs RubyGems 3.4 or newer, a C toolchain, and libclang.
+On other platforms, `gem` and `pip` compile the source package. This needs Rust 1.85 or newer. A gem compilation also needs RubyGems 3.4 or newer, a C toolchain, and libclang. RubyGems does not check the glibc version. If Linux has glibc older than 2.17, use `gem install packed_arena --platform ruby`.
 
 ## Rust
 

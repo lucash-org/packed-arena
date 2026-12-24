@@ -1,8 +1,10 @@
 import base64
 import hashlib
+import json
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,7 +36,7 @@ class RegistryTest(unittest.TestCase):
     def test_an_identical_published_file_is_complete(self):
         cases = {
             "crates": ("packed-arena-1.2.3.crate", {"version": {"checksum": SHA}}),
-            "npm": ("packed-arena-1.2.3.tgz", {"dist": {"integrity": INTEGRITY}}),
+            "npm": ("packed-arena-1.2.3.tgz", {"versions": {"1.2.3": {"dist": {"integrity": INTEGRITY}}}}),
             "pypi": (
                 "packed_arena-1.2.3.tar.gz",
                 {"urls": [{"filename": "packed_arena-1.2.3.tar.gz", "digests": {"sha256": SHA}}]},
@@ -78,6 +80,49 @@ class RegistryTest(unittest.TestCase):
             "crates", "1.2.3", self.directory, lambda url: next(responses), attempts=3, pause=pauses.append
         )
         self.assertEqual(1, len(pauses))
+
+    def test_attestations_beside_the_files_are_not_release_files(self):
+        self.write("packed_arena-1.2.3.tar.gz", "packed_arena-1.2.3.tar.gz.publish.attestation")
+        response = {"urls": [{"filename": "packed_arena-1.2.3.tar.gz", "digests": {"sha256": SHA}}]}
+        self.assertEqual([], self.missing("pypi", response))
+
+    def test_npm_uses_the_document_that_installs_use(self):
+        self.write("packed-arena-1.2.3.tgz")
+        urls = []
+        document = {"versions": {"1.2.3": {"dist": {"integrity": INTEGRITY}}}}
+        self.assertEqual([], registry.missing_files("npm", "1.2.3", self.directory, lambda url: urls.append(url) or document))
+        self.assertEqual(["https://registry.npmjs.org/packed-arena"], urls)
+        self.assertEqual(["packed-arena-1.2.3.tgz"], self.missing("npm", {"versions": {"0.0.0-stage": {}}}))
+
+    def test_wait_continues_after_a_temporary_error(self):
+        self.write("packed-arena-1.2.3.crate")
+        for error in [TimeoutError("slow"), urllib.error.URLError("reset"), json.JSONDecodeError("bad", "", 0)]:
+            with self.subTest(type(error).__name__):
+                results = iter([error, {"version": {"checksum": SHA}}])
+
+                def fetch(url, results=results):
+                    result = next(results)
+                    if isinstance(result, Exception):
+                        raise result
+                    return result
+
+                registry.wait_until_published(
+                    "crates", "1.2.3", self.directory, fetch, attempts=2, pause=lambda seconds: None
+                )
+
+    def test_wait_stops_at_once_when_the_contents_differ(self):
+        self.write("packed-arena-1.2.3.crate")
+        pauses = []
+        with self.assertRaisesRegex(registry.RegistryError, "different contents"):
+            registry.wait_until_published(
+                "crates",
+                "1.2.3",
+                self.directory,
+                lambda url: {"version": {"checksum": "0" * 64}},
+                attempts=3,
+                pause=pauses.append,
+            )
+        self.assertEqual([], pauses)
 
     def test_wait_fails_when_the_files_do_not_appear(self):
         self.write("packed-arena-1.2.3.crate")
