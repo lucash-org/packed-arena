@@ -1,0 +1,27 @@
+name: Install Lucash
+description: Install the oldest supported Lucash release, with a pinned checksum
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: v0.8.0
+      working-directory: ${{ runner.temp }}
+      run: |
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) target=x86_64-unknown-linux-gnu checksum=cd224f538d387dc879f7bb1b88335327db73b8104070ee21ffff99f7964492b3 ;;
+          Linux-ARM64) target=aarch64-unknown-linux-gnu checksum=5c0e9ac93ce1e56edf27783933dcf8bc8a49dd70d6fa202d2a7213c84ae6377c ;;
+          macOS-ARM64) target=aarch64-apple-darwin checksum=e209eec888bfa58309698ad71871fb907364d9329182a716dbf1e07eeae725c1 ;;
+          macOS-X64) target=x86_64-apple-darwin checksum=db8af82f4a165d1d55dd61b5fb05caaf2d5ef481e23e3a92e6e4f983e3a61102 ;;
+          *) echo "Lucash has no release for $RUNNER_OS-$RUNNER_ARCH" >&2; exit 1 ;;
+        esac
+        gh release download "$VERSION" --repo lucash-org/lucash --pattern "lucash-$target.tar.gz"
+        printf '%s  %s\n' "$checksum" "lucash-$target.tar.gz" | shasum -a 256 --check
+        mkdir lucash
+        tar -xzf "lucash-$target.tar.gz" -C lucash
+        ln -sf lucash lucash/lv
+        ln -sf lucash lucash/lvx
+        echo "$RUNNER_TEMP/lucash" >> "$GITHUB_PATH"
+    - shell: bash
+      run: lucash --version

@@ -479,6 +479,27 @@ jobs:
           npx playwright install --with-deps chromium firefox webkit
           npm run test:browser -- chromium firefox webkit
 
+  lucash:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/lucash
+      - name: Check the types and run the tests
+        working-directory: bindings/lucash/test
+        run: |
+          lv sync
+          lsc --level strong ../mod.lsh ./*.test.lsh
+          lvx lest
+      - name: Install the package in a new project
+        run: test/consumers/lucash/run-local.sh
+
   release-files:
     needs:
       - lint
@@ -495,6 +516,7 @@ jobs:
       - npm
       - npm-test
       - browser
+      - lucash
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

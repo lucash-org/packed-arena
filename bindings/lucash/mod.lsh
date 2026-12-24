@@ -1,0 +1,90 @@
+# typed: strong
+import * as terms from "std:terms"
+
+export type TermId = integer
+export type RewriteResult = { term: TermId; remainingFuel: integer }
+export type TermRow = { kind: "variable" | "opaque" | "lambda" | "application"; left: integer; right: integer; freeDepth: integer }
+
+export function open(maxTerms: integer): boolean
+  requires maxTerms >= 1 && maxTerms <= 76695844
+  ensures result || status == 2
+{
+  terms.open "$maxTerms"
+}
+
+export function close(): boolean
+  ensures result || status == 2
+{
+  terms.close
+}
+
+export function count(): integer
+  ensures status != 0 || (result >= 0)
+{
+  terms.count
+}
+
+export function variable(index: integer): integer
+  requires index >= 0 && index <= 4294967294
+  ensures status != 0 || (result >= 0)
+{
+  terms.variable "$index"
+}
+
+export function opaque(value: integer): integer
+  requires value >= 0 && value <= 4294967295
+  ensures status != 0 || (result >= 0)
+{
+  terms.opaque "$value"
+}
+
+export function lambda(domain: TermId, body: TermId): integer
+  requires domain >= 0
+  requires body >= 0
+  ensures status != 0 || (result > domain && result > body)
+{
+  terms.lambda "$domain" "$body"
+}
+
+export function application(callee: TermId, argument: TermId): integer
+  requires callee >= 0
+  requires argument >= 0
+  ensures status != 0 || (result > callee && result > argument)
+{
+  terms.application "$callee" "$argument"
+}
+
+export function lift(term: TermId, amount: integer, fuel: integer, maxDepth: integer = 100, cutoff: integer = 0): { term: integer; remainingFuel: integer }
+  requires term >= 0
+  requires amount >= 0 && amount <= 4294967295
+  requires fuel >= 0 && fuel <= 100000000
+  requires maxDepth >= 0 && maxDepth <= 100
+  requires cutoff >= 0 && cutoff <= 4294967295
+  ensures status != 0 || (result.term >= 0)
+  ensures status != 0 || (result.remainingFuel >= 0 && result.remainingFuel <= fuel)
+  ensures status != 0 || amount != 0 || (result.term == term && result.remainingFuel == fuel)
+{
+  terms.lift "$term" "$amount" "$fuel" "$maxDepth" "$cutoff"
+}
+
+export function substitute(term: TermId, replacement: TermId, fuel: integer, maxDepth: integer = 100): { term: integer; remainingFuel: integer }
+  requires term >= 0
+  requires replacement >= 0
+  requires fuel >= 0 && fuel <= 100000000
+  requires maxDepth >= 0 && maxDepth <= 100
+  ensures status != 0 || (result.term >= 0)
+  ensures status != 0 || (result.remainingFuel >= 0 && result.remainingFuel <= fuel)
+{
+  terms.substitute "$term" "$replacement" "$fuel" "$maxDepth"
+}
+
+export function read(term: TermId): { kind: "variable" | "opaque" | "lambda" | "application"; left: integer; right: integer; freeDepth: integer }
+  requires term >= 0
+  ensures status != 0 || (result.freeDepth >= 0)
+  ensures status != 0 || result.kind != "variable" || result.freeDepth == result.left + 1
+  ensures status != 0 || result.kind != "opaque" || result.freeDepth == 0
+  ensures status != 0 || (result.kind != "variable" && result.kind != "opaque") || result.right == 0
+  ensures status != 0 || (result.kind != "lambda" && result.kind != "application") || (result.left < term && result.right < term)
+{
+  terms.read "$term"
+}

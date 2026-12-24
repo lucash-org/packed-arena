@@ -1,0 +1,5 @@
+[package]
+main = "bindings/lucash/mod.lsh"
+
+[types]
+level = "strong"

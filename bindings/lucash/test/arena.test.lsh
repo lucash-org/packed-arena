@@ -1,0 +1,88 @@
+# typed: strong
+import { describe, it, expect, run } from "gh:lucash-org/lest@^0"
+import * as arena from "../mod.lsh"
+
+describe "rows" do
+  it "stores each kind of term and reads it back" do
+    arena.open 100
+    const domain: arena.TermId = arena.opaque(7)
+    const bound: arena.TermId = arena.variable(0)
+    const body: arena.TermId = arena.application(bound, domain)
+    const term: arena.TermId = arena.lambda(domain, body)
+    const row: arena.TermRow = arena.read(term)
+    const child: arena.TermRow = arena.read(body)
+    const leaf: arena.TermRow = arena.read(domain)
+    const rows: integer = arena.count()
+    expect "${row[kind]} ${row[left]} ${row[right]} ${row[freeDepth]}" to-be "lambda $domain $body 0"
+    expect "${child[kind]} ${child[left]} ${child[right]} ${child[freeDepth]}" to-be "application $bound $domain 1"
+    expect "${leaf[kind]} ${leaf[left]} ${leaf[right]}" to-be "opaque 7 0"
+    expect "$rows" to-be 4
+    arena.close
+  done
+
+  it "keeps the largest payload exact" do
+    arena.open 100
+    const wide: arena.TermId = arena.opaque(4294967295)
+    const row: arena.TermRow = arena.read(wide)
+    expect "${row[kind]} ${row[left]}" to-be "opaque 4294967295"
+    arena.close
+  done
+
+  it "keeps the largest index exact" do
+    arena.open 100
+    const last: arena.TermId = arena.variable(4294967294)
+    const row: arena.TermRow = arena.read(last)
+    expect "${row[left]} ${row[freeDepth]}" to-be "4294967294 4294967295"
+    arena.close
+  done
+
+  it "starts at zero rows after it opens again" do
+    arena.open 10
+    const first: arena.TermId = arena.variable(0)
+    arena.close
+    arena.open 10
+    const rows: integer = arena.count()
+    expect "$first $rows" to-be "0 0"
+    arena.close
+  done
+done
+
+describe "rewrites" do
+  it "lifts a free variable and reports the fuel that is left" do
+    arena.open 100
+    const free: arena.TermId = arena.variable(1)
+    const shifted: arena.RewriteResult = arena.lift(free, 2, 100)
+    const row: arena.TermRow = arena.read(shifted.term)
+    expect "${row[left]} ${shifted[remainingFuel]}" to-be "3 99"
+    arena.close
+  done
+
+  it "keeps a variable below the cutoff" do
+    arena.open 100
+    const bound: arena.TermId = arena.variable(0)
+    const shifted: arena.RewriteResult = arena.lift(bound, 2, 100, 100, 1)
+    expect "${shifted[term]}" to-be "$bound"
+    arena.close
+  done
+
+  it "replaces variable zero and does not change the source row" do
+    arena.open 100
+    const value: arena.TermId = arena.opaque(7)
+    const bound: arena.TermId = arena.variable(0)
+    const body: arena.TermId = arena.application(bound, value)
+    const replaced: arena.RewriteResult = arena.substitute(body, value, 100)
+    const after: arena.TermRow = arena.read(replaced.term)
+    const before: arena.TermRow = arena.read(body)
+    expect "${after[left]} ${after[right]}" to-be "$value $value"
+    expect "${before[left]} ${before[right]}" to-be "$bound $value"
+    arena.close
+  done
+
+  it "returns the same term and all the fuel for a zero lift" do
+    arena.open 100
+    const free: arena.TermId = arena.variable(1)
+    const same: arena.RewriteResult = arena.lift(free, 0, 10)
+    expect "${same[term]} ${same[remainingFuel]}" to-be "$free 10"
+    arena.close
+  done
+done
