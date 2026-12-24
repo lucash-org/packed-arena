@@ -1,0 +1,41 @@
+{
+  "name": "packed-arena",
+  "version": "0.1.0",
+  "description": "Bounded packed expression arenas and structural rewrites, compiled from Rust to WebAssembly",
+  "keywords": ["arena", "expression", "dag", "webassembly", "wasm"],
+  "license": "MIT",
+  "author": "Lucas Carlson",
+  "homepage": "https://github.com/lucash-org/packed-arena#readme",
+  "bugs": "https://github.com/lucash-org/packed-arena/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lucash-org/packed-arena.git",
+    "directory": "bindings/wasm"
+  },
+  "engines": {
+    "node": ">=12.17"
+  },
+  "files": ["node", "web"],
+  "main": "./node/index.cjs",
+  "types": "./node/index.d.cts",
+  "exports": {
+    ".": {
+      "node": {
+        "import": {
+          "types": "./node/index.d.mts",
+          "default": "./node/index.mjs"
+        },
+        "require": {
+          "types": "./node/index.d.cts",
+          "default": "./node/index.cjs"
+        }
+      },
+      "default": {
+        "types": "./web/packed_arena_wasm.d.ts",
+        "default": "./web/packed_arena_wasm.js"
+      }
+    },
+    "./packed_arena_wasm_bg.wasm": "./web/packed_arena_wasm_bg.wasm",
+    "./package.json": "./package.json"
+  }
+}

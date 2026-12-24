@@ -2,7 +2,7 @@ import copy
 import unittest
 from dataclasses import FrozenInstanceError
 
-from packed_arena import Terms, MAX_DEPTH, MAX_FUEL
+from packed_arena import MAX_DEPTH, MAX_FUEL, Terms
 
 
 class TermsTests(unittest.TestCase):
@@ -76,12 +76,11 @@ class TermsTests(unittest.TestCase):
                 arena.read(1)
 
     def test_lifetime_and_no_copy(self):
-        with self.assertRaisesRegex(RuntimeError, "example"):
-            with Terms(2) as arena:
-                saved = arena.opaque(42)
-                with self.assertRaises(TypeError):
-                    copy.copy(arena)
-                raise RuntimeError("example")
+        with self.assertRaisesRegex(RuntimeError, "example"), Terms(2) as arena:
+            saved = arena.opaque(42)
+            with self.assertRaises(TypeError):
+                copy.copy(arena)
+            raise RuntimeError("example")
         self.assertTrue(arena.closed)
         with self.assertRaises(RuntimeError):
             arena.read(saved)

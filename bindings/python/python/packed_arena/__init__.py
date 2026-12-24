@@ -1,15 +1,17 @@
 """Bounded term arenas backed by the same Rust core as the other bindings."""
 
+import sys
 from dataclasses import dataclass
 from typing import Literal
 
 from ._native import MAX_DEPTH, MAX_FUEL, NativeArena
 
-__all__ = ["Terms", "TermRow", "RewriteResult", "MemoryUsage", "MAX_DEPTH", "MAX_FUEL"]
+__all__ = ["MAX_DEPTH", "MAX_FUEL", "MemoryUsage", "RewriteResult", "TermRow", "Terms"]
 
 Shape = Literal["variable", "opaque", "composite"]
 _SHAPES = ("variable", "opaque", "composite")
 _U32 = (1 << 32) - 1
+_SLOTS = {"slots": True} if sys.version_info >= (3, 10) else {}
 
 
 def _integer(value: int, name: str, maximum: int = _U32) -> int:
@@ -20,7 +22,7 @@ def _integer(value: int, name: str, maximum: int = _U32) -> int:
     return value
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, **_SLOTS)
 class TermRow:
     tag: int
     fields: tuple[int, int, int]
@@ -31,13 +33,13 @@ class TermRow:
     flags: int
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, **_SLOTS)
 class RewriteResult:
     term: int
     remaining_fuel: int
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, **_SLOTS)
 class MemoryUsage:
     row_bytes: int
     cache_bytes_estimate: int

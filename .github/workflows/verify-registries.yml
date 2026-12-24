@@ -1,0 +1,94 @@
+name: Verify registries
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - if: runner.os != 'Windows'
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: '4.0'
+          bundler: none
+      - name: Copy the consumers out of the checkout
+        run: |
+          echo "EXPECTED_VERSION=$(python release/versions.py show)" >> "$GITHUB_ENV"
+          cp -R test/consumers "$RUNNER_TEMP/consumers"
+      - name: Install from crates.io
+        run: |
+          cd "$RUNNER_TEMP/consumers/rust"
+          cargo add "packed-arena@=$EXPECTED_VERSION"
+          cargo run
+      - name: Install from PyPI
+        run: |
+          cd "$RUNNER_TEMP/consumers/python"
+          python -m pip install --no-cache-dir --only-binary :all: "packed-arena==$EXPECTED_VERSION"
+          python consumer.py
+      - name: Install from RubyGems
+        if: runner.os != 'Windows'
+        run: |
+          cd "$RUNNER_TEMP/consumers/ruby"
+          gem install packed_arena --version "$EXPECTED_VERSION" --no-document
+          ruby consumer.rb
+      - name: Install from npm
+        run: |
+          cd "$RUNNER_TEMP/consumers/npm"
+          npm ci --ignore-scripts
+          npm install --no-save --ignore-scripts "packed-arena@$EXPECTED_VERSION"
+          npm run test:node
+      - name: Run the npm package in browsers
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cd "$RUNNER_TEMP/consumers/npm"
+          npm run test:types
+          npx playwright install --with-deps chromium firefox webkit
+          npm run test:browser -- chromium firefox webkit
+
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: '4.0'
+          bundler: none
+      - name: Compile the source packages from RubyGems and PyPI
+        run: |
+          EXPECTED_VERSION="$(python release/versions.py show)"
+          export EXPECTED_VERSION
+          gem install packed_arena --version "$EXPECTED_VERSION" --platform ruby --no-document
+          EXPECTED_PLATFORM=ruby ruby test/consumers/ruby/consumer.rb
+          python -m pip install --no-cache-dir --no-binary packed-arena "packed-arena==$EXPECTED_VERSION"
+          python test/consumers/python/consumer.py

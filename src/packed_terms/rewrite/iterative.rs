@@ -88,10 +88,10 @@ impl PackedTerms {
                 return Err("rewrite stack bound exceeded".into());
             }
         }
-        let [(id, _)] = completed.as_slice() else {
-            return Err("invalid rewrite result stack".into());
-        };
-        Ok(*id)
+        match completed.as_slice() {
+            [(id, _)] => Ok(*id),
+            _ => Err("invalid rewrite result stack".into()),
+        }
     }
 
     fn iterative_visit(
@@ -111,20 +111,21 @@ impl PackedTerms {
             return Ok(());
         }
         if term.key.shape == Shape::Variable {
-            if let Operation::Substitute(replacement) = request.operation
-                && term.key.fields.first() == Some(&request.cutoff)
-                && request.cutoff != 0
-            {
-                pending.push(Step::Replacement);
-                pending.push(Step::Visit(Request {
-                    id: replacement,
-                    cutoff: 0,
-                    operation: Operation::Lift(request.cutoff),
-                    recursion: request.recursion + 1,
-                    limit: request.limit,
-                }));
-            } else {
-                completed.push(self.variable(term.key, request, fuel)?);
+            let bound = term.key.fields.first() == Some(&request.cutoff) && request.cutoff != 0;
+            match request.operation {
+                Operation::Substitute(replacement) if bound => {
+                    pending.push(Step::Replacement);
+                    pending.push(Step::Visit(Request {
+                        id: replacement,
+                        cutoff: 0,
+                        operation: Operation::Lift(request.cutoff),
+                        recursion: request.recursion + 1,
+                        limit: request.limit,
+                    }));
+                }
+                Operation::Substitute(_) | Operation::Lift(_) => {
+                    completed.push(self.variable(term.key, request, fuel)?);
+                }
             }
             return Ok(());
         }
@@ -145,8 +146,9 @@ impl PackedTerms {
         mut key: TermKey,
         completed: &mut Vec<Completed>,
     ) -> Result<Completed, String> {
-        let Shape::Composite { edges, .. } = key.shape else {
-            return Err("invalid composite result".into());
+        let edges = match key.shape {
+            Shape::Composite { edges, .. } => edges,
+            Shape::Variable | Shape::Opaque => return Err("invalid composite result".into()),
         };
         let original = key;
         let mut depth = 1;
@@ -190,8 +192,9 @@ fn reserve_step(pending: &mut Vec<Step>, completed: &mut Vec<Completed>) -> Resu
 }
 
 fn enqueue_children(request: Request, key: TermKey, pending: &mut Vec<Step>) -> Result<(), String> {
-    let Shape::Composite { edges, binders } = key.shape else {
-        return Err("invalid open opaque row".into());
+    let (edges, binders) = match key.shape {
+        Shape::Composite { edges, binders } => (edges, binders),
+        Shape::Variable | Shape::Opaque => return Err("invalid open opaque row".into()),
     };
     pending.push(Step::Finish(request, key));
     let [first, second, third] = key.fields;

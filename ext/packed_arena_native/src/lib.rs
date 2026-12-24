@@ -31,7 +31,7 @@ impl NativeArena {
     fn report(&self, ruby: &Ruby, bytes: usize) {
         let previous = self.reported.replace(bytes);
         if bytes != previous {
-            ruby.gc_adjust_memory_usage(bytes.cast_signed() - previous.cast_signed());
+            ruby.gc_adjust_memory_usage(signed(bytes) - signed(previous));
         }
     }
 
@@ -55,6 +55,10 @@ impl NativeArena {
         self.report(ruby, bytes);
         result.map_err(|message| argument_error(ruby, message))
     }
+}
+
+fn signed(bytes: usize) -> isize {
+    isize::try_from(bytes).unwrap_or(isize::MAX)
 }
 
 fn argument_error(ruby: &Ruby, message: impl Into<String>) -> Error {

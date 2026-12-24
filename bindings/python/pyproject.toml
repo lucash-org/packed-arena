@@ -4,13 +4,17 @@ build-backend = "maturin"
 
 [project]
 name = "packed-arena"
-version = "0.1.0"
 description = "Bounded packed expression arenas and structural rewrites"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.9"
 license = "MIT"
+license-files = ["LICENSE"]
+dynamic = ["version"]
+authors = [{ name = "Lucas Carlson" }]
+keywords = ["arena", "expression", "dag"]
 
 [project.urls]
+Issues = "https://github.com/lucash-org/packed-arena/issues"
 Repository = "https://github.com/lucash-org/packed-arena"
 
 [tool.maturin]

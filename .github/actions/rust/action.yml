@@ -1,0 +1,16 @@
+name: Install the pinned Rust toolchain
+description: Install the compiler from rust-toolchain.toml and select it for every directory.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        toolchain="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
+        rustup toolchain install "$toolchain" --profile minimal --component rustfmt,clippy --no-self-update
+        echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo grep -rlF packages.microsoft.com /etc/apt/sources.list.d | sudo xargs -r rm -f
+        sudo apt-get update
+        sudo apt-get install -y libclang-dev

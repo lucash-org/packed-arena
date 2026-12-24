@@ -1,5 +1,7 @@
 //! Fixed-width, immutable unsigned records with dense, exact row identities.
 
+use std::mem::size_of;
+
 /// Maximum fields per packed arena row.
 pub const MAX_WIDTH: usize = 16;
 const MAX_ROWS: usize = 100_000_000;
@@ -36,17 +38,17 @@ impl PackedArena {
     }
 
     /// Number of immutable rows already appended.
-    pub const fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.words.len() / self.width
     }
 
     /// Whether no row has been appended yet.
-    pub const fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.words.is_empty()
     }
 
     /// Heap bytes reserved for rows: the exact capacity, without allocator overhead.
-    pub const fn row_capacity_bytes(&self) -> usize {
+    pub fn row_capacity_bytes(&self) -> usize {
         self.words.capacity() * size_of::<u32>()
     }
 
@@ -94,8 +96,9 @@ impl PackedArena {
             if edges & bit == 0 {
                 continue;
             }
-            let &[child_depth, child_flags] = self.row(*child)? else {
-                return Err(String::from("packed fold requires two-word records"));
+            let (child_depth, child_flags) = match *self.row(*child)? {
+                [child_depth, child_flags] => (child_depth, child_flags),
+                _ => return Err(String::from("packed fold requires two-word records")),
             };
             depth = depth.max(child_depth.saturating_sub(u32::from(binders & bit != 0)));
             flags |= child_flags;

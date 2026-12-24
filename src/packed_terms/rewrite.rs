@@ -145,8 +145,11 @@ impl PackedTerms {
         request: Request,
         fuel: &mut u64,
     ) -> Result<(TermKey, u32), String> {
-        let Shape::Composite { edges, binders } = key.shape else {
-            return Err(String::from("invalid open opaque row"));
+        let (edges, binders) = match key.shape {
+            Shape::Composite { edges, binders } => (edges, binders),
+            Shape::Variable | Shape::Opaque => {
+                return Err(String::from("invalid open opaque row"));
+            }
         };
         let [mut first, mut second, mut third] = key.fields;
         let mut depth = 1;

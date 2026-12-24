@@ -1,6 +1,7 @@
 //! Native heap reporting for hosts that account for memory outside their allocator.
 
 use std::collections::HashMap;
+use std::mem::size_of;
 
 use super::PackedTerms;
 
@@ -37,18 +38,17 @@ fn table_bytes_estimate<Key, Value>(table: &HashMap<Key, Value>) -> usize {
     if table.capacity() == 0 {
         return 0;
     }
-    let buckets = table
-        .capacity()
-        .saturating_mul(8)
-        .div_ceil(7)
-        .next_power_of_two();
+    let buckets = table.capacity().saturating_mul(8).saturating_add(6) / 7;
     buckets
+        .next_power_of_two()
         .saturating_mul(size_of::<(Key, Value)>() + 1)
         .saturating_add(CONTROL_PADDING_BYTES)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::mem::size_of;
+
     use crate::packed_terms::{PackedTerms, Shape, TermKey};
 
     const ROW_BYTES: usize = 7 * size_of::<u32>();

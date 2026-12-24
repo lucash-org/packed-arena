@@ -1,0 +1,24 @@
+name: Test a precompiled gem
+description: Install a precompiled gem on one Ruby version, then run all Ruby tests.
+inputs:
+  ruby-version:
+    description: The Ruby version, as MAJOR.MINOR.
+    required: true
+  platform:
+    description: The gem platform.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+      with:
+        ruby-version: ${{ inputs.ruby-version }}
+        bundler: none
+    - shell: bash
+      env:
+        EXPECTED_PLATFORM: ${{ inputs.platform }}
+      run: |
+        EXPECTED_VERSION="$(python3 release/versions.py show)"
+        export EXPECTED_VERSION
+        gem install --local "dist/rubygems/packed_arena-$EXPECTED_VERSION-$EXPECTED_PLATFORM.gem" --no-document
+        for test_file in test/*_test.rb test/consumers/ruby/consumer.rb; do ruby "$test_file"; done

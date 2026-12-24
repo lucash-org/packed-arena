@@ -7,46 +7,47 @@ plain arrays for row fields. Snapshots and rewrite results are detached, frozen
 JS arrays. They cannot modify an arena's existing rows. The core's WebAssembly
 (32-bit) row storage bounds apply; rewrite fuel is capped at 100 million.
 
-Build with Rust 1.95+ and the exact matching wasm-bindgen CLI (0.2.130):
-
 ```sh
-cd bindings/wasm
-rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.130 --locked
-cargo build --locked --release --target wasm32-unknown-unknown
-wasm-bindgen --target nodejs --out-dir pkg/node target/wasm32-unknown-unknown/release/packed_arena_wasm.wasm
-node tests/smoke.cjs pkg/node/packed_arena_wasm.js
-wasm-bindgen --target web --out-dir pkg/web target/wasm32-unknown-unknown/release/packed_arena_wasm.wasm
-node tests/web-smoke.mjs pkg/web
+npm install packed-arena
 ```
 
-Node:
+The package supports Node.js 12.17 or newer and current browsers. It includes TypeScript declarations.
+
+## Use
+
+The same ES module code runs in Node.js and in browsers. Call `init` once before you create an arena:
 
 ```js
-const { PackedArena, PackedTerms } = require("./pkg/node/packed_arena_wasm.js");
+import init, { PackedArena, PackedTerms } from "packed-arena";
+
+await init();
+
 const rows = new PackedArena(2, 100);
-rows.append(0, [42, 99]);  // 0
-rows.row(0);              // [42, 99], frozen
+rows.append(0, [42, 99]); // 0
+rows.row(0); // [42, 99], frozen
 rows.free();
 
 const terms = new PackedTerms(1000);
-const v = terms.variable(1, 0);
+const variable = terms.variable(1, 0);
 const constant = terms.opaque(2, [42, 0, 0], 1);
-const pair = terms.composite(3, [v, constant, 0], 0b011, 0);
+const pair = terms.composite(3, [variable, constant, 0], 0b011, 0);
 const [lifted, fuelLeft] = terms.lift(pair, 0, 1, 100, 1000);
 console.log(terms.row(lifted), fuelLeft);
 terms.free();
 ```
 
-In browsers, serve the generated web directory over HTTP and initialize once:
+CommonJS code in Node.js does not need `init`:
 
 ```js
-import init, { PackedArena } from "./pkg/web/packed_arena_wasm.js";
-await init();
-const arena = new PackedArena(2, 100);
-arena.append(0, [42, 99]);
-console.log(arena.row(0));
-arena.free();
+const { PackedArena, PackedTerms } = require("packed-arena");
+```
+
+In browsers, `init` downloads the `.wasm` file from a URL next to the module. A Vite production build includes that file without extra configuration. Without a bundler, use an import map:
+
+```html
+<script type="importmap">
+  { "imports": { "packed-arena": "/node_modules/packed-arena/web/packed_arena_wasm.js" } }
+</script>
 ```
 
 ## API
@@ -71,3 +72,12 @@ arena.free();
 
 This is a structural library, not a proof checker. It does not interpret tags
 as proof rules or claim that terms are logically valid.
+
+## Development
+
+```sh
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+bindings/wasm/build-npm.sh dist/npm
+```
+
+The build uses Rust 1.81, because newer compilers need WebAssembly features that Node.js 12 to 16 do not have.

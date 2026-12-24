@@ -20,6 +20,16 @@ class ArenaTest < PackedArenaTest
     assert_raises(FrozenError) { @arena[root].fields[0] = 42 }
   end
 
+  def test_results_are_immutable_values
+    row = @arena[@arena.opaque(7)]
+    result = @arena.lift(@arena.variable(0), amount: 1, fuel: 10)
+    assert row.frozen?
+    assert result.frozen?
+    assert !row.respond_to?(:tag=)
+    assert !result.respond_to?(:term=)
+    assert_equal row, @arena[0]
+  end
+
   def test_lift_substitute_and_fuel
     v = @arena.variable(0)
     x = @arena.opaque(42)
