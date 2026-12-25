@@ -8,7 +8,7 @@ installed = File.directory?(File.join(__dir__, File.dirname(precompiled)))
 require installed ? precompiled : "packed_arena_native/packed_arena_native"
 
 module PackedArena
-  private_constant :NativeArena, :Record
+  private_constant :NativeArena, :NativeFloatRows, :Record
 
   TermRow = Record.define(:tag, :fields, :shape, :edges, :binders, :free_depth, :flags) do
     def left = fields.fetch(0)
@@ -142,3 +142,5 @@ module PackedArena
     end
   end
 end
+
+require_relative "packed_arena/float_rows"

@@ -1,4 +1,6 @@
 //! Thin Ruby bindings over the shared bounded Rust term arena.
+mod float_rows;
+
 use std::cell::{Cell, RefCell};
 
 use magnus::{DataTypeFunctions, Error, Ruby, TypedData, function, method, prelude::*};
@@ -186,6 +188,7 @@ fn substitute(
 #[magnus::init]
 fn init(ruby: &Ruby) -> Result<(), Error> {
     let module = ruby.define_module("PackedArena")?;
+    float_rows::register(ruby, module)?;
     let class = module.define_class("NativeArena", ruby.class_object())?;
     class.define_singleton_method("new", function!(new, 1))?;
     class.define_method("count", method!(count, 0))?;

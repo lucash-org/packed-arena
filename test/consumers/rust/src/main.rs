@@ -1,4 +1,4 @@
-use packed_arena::{PackedArena, PackedTerms, Shape, TermKey};
+use packed_arena::{FloatRows, PackedArena, PackedTerms, Shape, TermKey};
 
 fn rows() -> Result<(), String> {
     let mut arena = PackedArena::new(2, 100_000)?;
@@ -28,8 +28,21 @@ fn rewrites(mut terms: PackedTerms) -> Result<(), String> {
     Ok(())
 }
 
+fn float_rows() -> Result<(), String> {
+    let mut rows = FloatRows::new(2, 100)?;
+    let first = rows.append(&[1.2, 3.4])?;
+    let second = rows.append(&[2.1, 4.2])?;
+    assert_eq!(rows.row(first)?, [1.2, 3.4]);
+    assert_eq!(rows.sum_rows(&[first, second, first], 1)?, [4.5, 11.0]);
+    assert_eq!(rows.weighted_sum_rows(&[first, second], &[2.0, 1.0], 1)?, [4.5, 11.0]);
+    assert_eq!(rows.dot_products(&[first, second], &[1.0, 0.0], 1)?, [1.2, 2.1]);
+    assert!(rows.append(&[f64::NAN, 0.0]).is_err());
+    Ok(())
+}
+
 fn main() -> Result<(), String> {
     rows()?;
+    float_rows()?;
     rewrites(PackedTerms::new(100)?)?;
     rewrites(PackedTerms::new_compact(100)?)?;
     println!("packed-arena Rust consumer passed");
