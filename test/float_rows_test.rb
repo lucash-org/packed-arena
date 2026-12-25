@@ -5,6 +5,12 @@ require "packed_arena"
 require "objspace"
 
 class FloatRowsTest < PackedArenaTest
+  ROW_BYTES = 2 * 8
+
+  def native(rows) = rows.instance_variable_get(:@native)
+
+  def memsize(rows) = ObjectSpace.memsize_of(native(rows))
+
   def test_spreadsheet_api_and_owned_snapshots
     PackedArena::FloatRows.open(columns: 2, max_rows: 10) do |rows|
       assert rows.empty?
@@ -148,6 +154,98 @@ class FloatRowsTest < PackedArenaTest
     assert_raises(IOError) { rows.sum_rows([0], 0) }
     assert_raises(IOError) { rows.weighted_sum(ids: [0], weights: nil) }
     assert_raises(IOError) { rows.dot_products(nil, ids: [0]) }
+  end
+
+  def test_open_requires_a_block_and_tables_cannot_be_cloned
+    assert_raises(ArgumentError) { PackedArena::FloatRows.open(columns: 2, max_rows: 10) }
+    rows = PackedArena::FloatRows.new(columns: 2, max_rows: 10)
+    assert_raises(TypeError) { rows.clone }
+    rows.close
+  end
+
+  def test_weighted_sums_over_spans_are_frozen_and_reject_overflow
+    PackedArena::FloatRows.open(columns: 2, max_rows: 4) do |rows|
+      first = rows.add(1.0, 2.0)
+      second = rows.add(3.0, 4.0)
+      rows.add(5.0, 6.0)
+      largest = rows.add(Float::MAX, 0.0)
+      weighted = rows.weighted_sum(ids: [first, second], weights: [2.0, -1.0], span: 2)
+      assert_equal [-1.0, 0.0, 1.0, 2.0], weighted
+      assert weighted.frozen?
+      assert_raises(ArgumentError) { rows.weighted_sum(ids: [largest], weights: [2.0]) }
+      assert_raises(ArgumentError) { rows.dot_products([2.0, 0.0], ids: [largest]) }
+      assert_raises(ArgumentError) { rows.add(-Float::INFINITY, 0.0) }
+      assert_equal 4, rows.count
+    end
+  end
+
+  def test_exact_selection_span_and_id_limits
+    PackedArena::FloatRows.open(columns: 1, max_rows: 32) do |rows|
+      32.times { rows.add(1.0) }
+      assert_equal [4_096.0], rows.sum_rows(Array.new(4_096, 0))
+      assert_equal Array.new(32, 128.0), rows.sum_rows(Array.new(128, 0), 32)
+      assert_raises(ArgumentError) { rows.sum_rows(Array.new(129, 0), 32) }
+      assert_raises(ArgumentError) { rows.sum_rows([0], 33) }
+      assert_raises(RangeError) { rows.sum_rows([0], -1) }
+      [-1, 2**32, 2**64].each do |id|
+        assert_raises(RangeError) { rows.read(id) }
+        assert_raises(RangeError) { rows.sum_rows([id]) }
+      end
+    end
+  end
+
+  def test_memsize_reports_row_capacity_and_releases_it_on_close
+    rows = PackedArena::FloatRows.new(columns: 2, max_rows: 10_000)
+    empty = memsize(rows)
+    rows.add(1.0, 2.0)
+    assert_equal empty + 4_096 * ROW_BYTES, memsize(rows)
+    4_096.times { rows.add(1.0, 2.0) }
+    assert_equal empty + 8_192 * ROW_BYTES, memsize(rows)
+    2.times do
+      rows.close
+      assert_equal empty, memsize(rows)
+    end
+  end
+
+  def test_growth_and_close_adjust_ruby_memory_pressure
+    GC.start
+    GC.disable
+    rows = PackedArena::FloatRows.new(columns: 2, max_rows: 200_000)
+    values = [1.0, 2.0].freeze
+    before = GC.stat(:malloc_increase_bytes)
+    150_000.times { rows.append(values) }
+    grown = GC.stat(:malloc_increase_bytes)
+    assert_operator grown - before, :>=, 150_000 * ROW_BYTES
+    rows.close
+    assert_operator grown - GC.stat(:malloc_increase_bytes), :>=, 150_000 * ROW_BYTES / 2
+  ensure
+    GC.enable
+  end
+
+  def test_collects_unclosed_tables
+    klass = PackedArena.const_get(:NativeFloatRows)
+    GC.start
+    baseline = ObjectSpace.each_object(klass).count
+    200.times { PackedArena::FloatRows.new(columns: 1, max_rows: 10).add(1.0) }
+    3.times { GC.start }
+    assert_operator ObjectSpace.each_object(klass).count, :<, baseline + 100
+  end
+
+  def test_survives_stress_collection_during_growth_reads_and_close
+    GC.stress = true
+    10.times do
+      rows = PackedArena::FloatRows.new(columns: 2, max_rows: 10)
+      first = rows.add(1.0, 2.0)
+      second = rows.add(3.0, 4.0)
+      assert_equal [1.0, 2.0, 3.0, 4.0], rows.gather_rows([first, second])
+      assert_equal [4.0, 6.0], rows.sum(first, second)
+      assert_equal [5.0, 8.0], rows.weighted_sum(ids: [first, second], weights: [2.0, 1.0])
+      assert_equal [3.0, 7.0], rows.dot_products([1.0, 1.0], ids: [first, second])
+      assert_raises(ArgumentError) { rows.read(99) }
+      rows.close
+    end
+  ensure
+    GC.stress = false
   end
 end
 

@@ -332,4 +332,57 @@ mod tests {
         assert!(selected_rows(usize::MAX, MAX_ROW_SPAN).is_err());
         assert_eq!(rows.len(), 1);
     }
+
+    #[test]
+    fn weighted_spans_and_compensated_products() {
+        let mut rows = FloatRows::new(2, 3).unwrap();
+        for row in [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]] {
+            rows.append(&row).unwrap();
+        }
+        assert_eq!(
+            rows.weighted_sum_rows(&[0, 1], &[2.0, -1.0], 2),
+            Ok(vec![-1.0, 0.0, 1.0, 2.0])
+        );
+        let mut column = FloatRows::new(1, 3).unwrap();
+        for value in [1e16, 1.0, -1e16] {
+            column.append(&[value]).unwrap();
+        }
+        assert_eq!(
+            column.weighted_sum_rows(&[0, 1, 2], &[1.0, 1.0, 1.0], 1),
+            Ok(vec![1.0])
+        );
+        assert_eq!(column.dot_products(&[0], &[1.0; 3], 3), Ok(vec![1.0]));
+    }
+
+    #[test]
+    fn exact_span_and_selection_limits() {
+        let mut rows = FloatRows::new(1, MAX_ROW_SPAN).unwrap();
+        for _ in 0..MAX_ROW_SPAN {
+            rows.append(&[1.0]).unwrap();
+        }
+        let selections = MAX_SELECTED_ROWS / MAX_ROW_SPAN;
+        assert_eq!(
+            rows.sum_rows(&vec![0; selections], MAX_ROW_SPAN),
+            Ok(vec![128.0; MAX_ROW_SPAN])
+        );
+        assert!(
+            rows.sum_rows(&vec![0; selections + 1], MAX_ROW_SPAN)
+                .is_err()
+        );
+        assert!(rows.sum_rows(&[0], MAX_ROW_SPAN + 1).is_err());
+        assert_eq!(rows.sum_rows(&[0; MAX_SELECTED_ROWS], 1), Ok(vec![4096.0]));
+    }
+
+    #[test]
+    fn full_arena_and_invalid_queries_are_rejected() {
+        assert!(FloatRows::new(1, 0).is_err());
+        let mut rows = FloatRows::new(1, 1).unwrap();
+        assert!(rows.append(&[f64::NEG_INFINITY]).is_err());
+        rows.append(&[1.0]).unwrap();
+        assert!(rows.append(&[2.0]).is_err());
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows.row(0), Ok(vec![1.0]));
+        assert!(rows.dot_products(&[], &[], 1).is_err());
+        assert!(rows.dot_products(&[], &[f64::NAN], 1).is_err());
+    }
 }
