@@ -7,20 +7,21 @@ module PackedArena
     MAX_COLUMNS = 8
     MAX_SELECTED_ROWS = 4_096
     MAX_SPAN = 32
+    UNSET = Object.new.freeze
+    private_constant :UNSET
 
     attr_reader :columns
 
     # Prefer the keyword form: FloatRows.new(columns: 2, max_rows: 10_000).
     # A two-argument form is also accepted for symmetry with the native core.
-    def initialize(*positional, columns: nil, max_rows: nil)
-      if positional.any?
-        unless positional.length == 2 && columns.nil? && max_rows.nil?
-          raise ArgumentError, "use either columns: and max_rows: or two positional values"
-        end
-        columns, max_rows = positional
+    def initialize(*positional, columns: UNSET, max_rows: UNSET)
+      keywords = [columns, max_rows].reject { |limit| limit.equal?(UNSET) }
+      unless [positional.length, keywords.length].sort == [0, 2]
+        raise ArgumentError, "use either columns: and max_rows: or two positional values"
       end
-      @columns = integer(columns)
-      @native = NativeFloatRows.new(@columns, integer(max_rows))
+
+      @columns, maximum = [*positional, *keywords].map { |limit| integer(limit) }
+      @native = NativeFloatRows.new(@columns, maximum)
     end
 
     def self.open(columns:, max_rows:)
@@ -34,7 +35,7 @@ module PackedArena
       end
     end
 
-    def count = @native.count
+    def count = native.count
     alias size count
 
     def empty? = count.zero?
@@ -52,12 +53,11 @@ module PackedArena
 
     # Array-taking form for callers that already have a vector.
     def append(values)
-      raise TypeError, "expected an Array of Float values" unless values.is_a?(Array)
-      @native.append(values)
+      mutable_native.append(array(values, "Float values"))
     end
 
     def row(id)
-      @native.row(integer(id)).freeze
+      native.row(integer(id)).freeze
     end
     alias read row
     alias [] row
@@ -69,24 +69,22 @@ module PackedArena
 
     # Flat immutable snapshot: each ID selects span adjacent physical rows.
     def gather_rows(ids, span = 1)
-      @native.gather_rows(row_ids(ids), integer(span)).freeze
+      native.gather_rows(array(ids, "row IDs"), integer(span)).freeze
     end
 
     # Native compensated column sums for the selected logical records.
     def sum_rows(ids, span = 1)
-      @native.sum_rows(row_ids(ids), integer(span)).freeze
+      native.sum_rows(array(ids, "row IDs"), integer(span)).freeze
     end
 
     # One finite Float weight per selected row, in the same order.
     def weighted_sum(ids:, weights:, span: 1)
-      raise TypeError, "expected an Array of weights" unless weights.is_a?(Array)
-      @native.weighted_sum_rows(row_ids(ids), weights, integer(span)).freeze
+      native.weighted_sum_rows(array(ids, "row IDs"), array(weights, "weights"), integer(span)).freeze
     end
 
     # One compensated score per selected row against the finite Float query.
     def dot_products(query, ids:, span: 1)
-      raise TypeError, "expected an Array of query values" unless query.is_a?(Array)
-      @native.dot_products(row_ids(ids), query, integer(span)).freeze
+      native.dot_products(array(ids, "row IDs"), array(query, "query values"), integer(span)).freeze
     end
 
     def initialize_copy(_other)
@@ -100,9 +98,19 @@ module PackedArena
       value
     end
 
-    def row_ids(ids)
-      raise TypeError, "expected an Array of row IDs" unless ids.is_a?(Array)
-      ids
+    def array(values, contents)
+      raise TypeError, "expected an Array of #{contents}" unless values.is_a?(Array)
+      values
+    end
+
+    def native
+      raise IOError, "arena is closed" if closed?
+      @native
+    end
+
+    def mutable_native
+      raise FrozenError, "arena is frozen" if frozen?
+      native
     end
   end
 end

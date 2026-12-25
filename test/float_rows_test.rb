@@ -111,6 +111,44 @@ class FloatRowsTest < PackedArenaTest
     end
     assert captured.closed?
   end
+
+  def test_frozen_tables_reject_appends_and_still_read
+    PackedArena::FloatRows.open(columns: 2, max_rows: 3) do |rows|
+      first = rows.add(1.0, 2.0)
+      rows.freeze
+      assert_raises(FrozenError) { rows.add(3.0, 4.0) }
+      assert_raises(FrozenError) { rows.append([3.0, 4.0]) }
+      assert_equal 1, rows.count
+      assert_equal [1.0, 2.0], rows[first]
+      assert_equal [2.0, 4.0], rows.sum(first, first)
+    end
+  end
+
+  def test_constructor_requires_one_complete_form
+    assert_equal 2, PackedArena::FloatRows.new(2, 10).columns
+    assert_raises(ArgumentError) { PackedArena::FloatRows.new }
+    assert_raises(ArgumentError) { PackedArena::FloatRows.new(2) }
+    assert_raises(ArgumentError) { PackedArena::FloatRows.new(columns: 2) }
+    assert_raises(ArgumentError) { PackedArena::FloatRows.new(max_rows: 10) }
+    assert_raises(ArgumentError) { PackedArena::FloatRows.new(2, 10, columns: nil) }
+    assert_raises(ArgumentError) { PackedArena::FloatRows.new(2, max_rows: 10) }
+    assert_raises(TypeError) { PackedArena::FloatRows.new(columns: nil, max_rows: 10) }
+    assert_raises(TypeError) { PackedArena::FloatRows.new(2.0, 10) }
+  end
+
+  def test_closed_tables_report_closed_before_argument_errors
+    rows = PackedArena::FloatRows.new(columns: 2, max_rows: 10)
+    rows.close
+    assert_raises(IOError) { rows.empty? }
+    assert_raises(IOError) { rows.add(1) }
+    assert_raises(IOError) { rows.append("1.0") }
+    assert_raises(IOError) { rows.read(-1) }
+    assert_raises(IOError) { rows.read(0.5) }
+    assert_raises(IOError) { rows.gather_rows([0], 0) }
+    assert_raises(IOError) { rows.sum_rows([0], 0) }
+    assert_raises(IOError) { rows.weighted_sum(ids: [0], weights: nil) }
+    assert_raises(IOError) { rows.dot_products(nil, ids: [0]) }
+  end
 end
 
 FloatRowsTest.run!
