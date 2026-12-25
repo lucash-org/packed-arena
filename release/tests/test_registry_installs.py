@@ -18,6 +18,7 @@ class RetryTest(unittest.TestCase):
             result = subprocess.run(
                 ["bash", str(RETRY), "bash", "-c", script, "script", "two words"],
                 env={"PATH": "/usr/bin:/bin", "RETRY_ATTEMPTS": "3", "RETRY_PAUSE": "0"},
+                check=False,
                 capture_output=True,
                 text=True,
             )
