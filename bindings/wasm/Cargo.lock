@@ -51,11 +51,11 @@ dependencies = [
 
 [[package]]
 name = "packed-arena"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "packed-arena-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "js-sys",
  "packed-arena",
