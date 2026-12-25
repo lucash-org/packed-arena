@@ -54,17 +54,17 @@ impl FloatRows {
         if row.len() != self.width || row.iter().any(|value| !value.is_finite()) {
             return Err(String::from("invalid Float64 row width or nonfinite value"));
         }
-        let mut words = Vec::new();
-        words
-            .try_reserve_exact(self.width * 2)
-            .map_err(|_| "Float64 row allocation failed")?;
-        for value in row {
-            for bytes in value.to_le_bytes().chunks_exact(4) {
-                let word = <[u8; 4]>::try_from(bytes).map_err(|_| "invalid Float64 word")?;
-                words.push(u32::from_le_bytes(word));
+        let mut buffer = [0_u32; MAX_FLOAT_WIDTH * 2];
+        let words = buffer
+            .get_mut(..self.width * 2)
+            .ok_or("invalid Float64 row width")?;
+        for (pair, value) in words.chunks_exact_mut(2).zip(row) {
+            for (word, bytes) in pair.iter_mut().zip(value.to_le_bytes().chunks_exact(4)) {
+                let bytes = <[u8; 4]>::try_from(bytes).map_err(|_| "invalid Float64 word")?;
+                *word = u32::from_le_bytes(bytes);
             }
         }
-        self.rows.append(0, &words)
+        self.rows.append(0, words)
     }
 
     /// Returns an owned snapshot of the exact row, including signed zero.
@@ -218,7 +218,7 @@ impl CompensatedSum {
         if result.is_finite() {
             Ok(result)
         } else {
-            Err(String::from("Float64 column sum is not finite"))
+            Err(String::from("Float64 reduction is not finite"))
         }
     }
 }
@@ -302,7 +302,8 @@ mod tests {
         assert!(rows.weighted_sum_rows(&[id], &[2.0], 1).is_err());
         assert!(rows.dot_products(&[id], &[1.0], 1).is_err());
         assert!(rows.dot_products(&[id], &[0.0, f64::NAN], 1).is_err());
-        assert!(rows.dot_products(&[id], &[2.0, 0.0], 1).is_err());
+        let message = String::from("Float64 reduction is not finite");
+        assert_eq!(rows.dot_products(&[id], &[2.0, 0.0], 1), Err(message));
         assert!(rows.dot_products(&[1], &[1.0, 1.0], 1).is_err());
         assert_eq!(rows.len(), 1);
     }
