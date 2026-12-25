@@ -2,7 +2,7 @@
 name = "packed-arena-python"
 description = "Python binding for bounded packed expression arenas"
 repository = "https://github.com/lucash-org/packed-arena"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT"
