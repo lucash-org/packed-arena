@@ -174,6 +174,30 @@ end
 
 `edges` identifies fields containing prior row IDs; `binders` is a subset marking fields beneath an additional binder. Caller-defined tags remain uninterpreted. `lift` and `substitute` use explicit fuel and a bounded recursion depth. The core preserves source row identities and memoizes completed structural rewrites within fixed cache budgets.
 
+## Floating-point rows (Rust and Ruby)
+
+Use a separate numeric arena for finite, immutable Float64 records rather than interpreting numbers as expression nodes. The core shares PackedArena's bounded storage; each value is stored losslessly as two 32-bit words.
+
+```ruby
+require "packed_arena"
+
+PackedArena::FloatRows.open(columns: 2, max_rows: 100_000) do |rows|
+  a = rows.add(1.2, 3.4)
+  b = rows.add(2.1, 4.2)
+
+  p rows[a]          # => [1.2, 3.4]
+  p rows.sum(a, b, a) # => [4.5, 11.0]
+  p rows.weighted_sum(ids: [a, b], weights: [2.0, 1.0]) # => [4.5, 11.0]
+  p rows.dot_products([1.0, 1.0], ids: [a, b])         # => [4.6, 6.300000000000001]
+end
+```
+
+Think of it as an append-only spreadsheet: `add` returns a row ID, and `sum` adds the selected rows column by column. IDs are local to their arena, including repeated IDs. No unrelated rows are scanned. Each result is a detached, frozen Ruby array. Use `append(array)`, `gather_rows(ids, span = 1)`, or `sum_rows(ids, span = 1)` for callers that already have arrays or store fixed-size logical records as adjacent physical rows. A span of two selects two contiguous rows for each ID and treats their columns as one wider record. Empty sums return zeros, empty gathers return an empty array. `weighted_sum(ids:, weights:)` scales each selected row by its corresponding finite Float weight, and `dot_products(query, ids:)` returns one similarity score per selected row. Dot product query length must equal the logical record width. Both accept an optional `span:` keyword and reject nonfinite results.
+
+Width is 1–8 doubles per row, exactly 8 bytes per cell before allocation overhead. Every append requires exact finite Ruby Float values; invalid widths, nonfinite values, IDs and exhausted limits fail without mutating storage. The byte budget is the same as the raw packed arena (2 GiB on 64-bit, 64 MiB on 32-bit). Each selection is limited to 4,096 physical rows and span 1–32. Column sums preserve selection order using compensated summation and reject nonfinite results; they are not arbitrary-precision or a replacement for BLAS. Ruby reports native allocation to its GC; use the block form or `close` to release rows on demand. Calls hold the GVL. The original Terms API is unchanged.
+
+The Rust core offers the same operations as `packed_arena::FloatRows::new(columns, max_rows)`, `append(&[f64])`, `row(id)`, `gather_rows(&[u32], span)`, and `sum_rows(&[u32], span)`, `weighted_sum_rows(&[u32], &[f64], span)`, and `dot_products(&[u32], &[f64], span)`. The Ruby API is the first language binding for these numeric rows; Python, WASM and Lucash bindings continue to expose their existing structural APIs.
+
 ## Test
 
 ```sh
@@ -184,6 +208,10 @@ gem install --local packed_arena.gem
 for test_file in test/*_test.rb; do ruby "$test_file"; done
 (cd bindings/lucash/test && lv sync && lvx lest)
 ```
+
+## Numeric rows benchmark
+
+Run `ruby benchmark/float_rows.rb` with the gem installed (or `ruby -Ilib benchmark/float_rows.rb` after building the source extension). This checks exact equality against Ruby arrays for 3,000 deterministic selections, then reports median of five runs for sums, weighted sums and dot products. The memory figure covers retained row storage rather than total process RSS. It is a microbenchmark, not a general claim about BLAS or application performance.
 
 ## Storage benchmark
 
