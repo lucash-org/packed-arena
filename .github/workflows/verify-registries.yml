@@ -42,24 +42,24 @@ jobs:
       - name: Install from crates.io
         run: |
           cd "$RUNNER_TEMP/consumers/rust"
-          cargo add "packed-arena@=$EXPECTED_VERSION"
+          bash "$GITHUB_WORKSPACE/release/retry.sh" cargo add "packed-arena@=$EXPECTED_VERSION"
           cargo run
       - name: Install from PyPI
         run: |
           cd "$RUNNER_TEMP/consumers/python"
-          python -m pip install --no-cache-dir --only-binary :all: "packed-arena==$EXPECTED_VERSION"
+          bash "$GITHUB_WORKSPACE/release/retry.sh" python -m pip install --no-cache-dir --only-binary :all: "packed-arena==$EXPECTED_VERSION"
           python consumer.py
       - name: Install from RubyGems
         if: runner.os != 'Windows'
         run: |
           cd "$RUNNER_TEMP/consumers/ruby"
-          gem install packed_arena --version "$EXPECTED_VERSION" --no-document
+          bash "$GITHUB_WORKSPACE/release/retry.sh" gem install packed_arena --version "$EXPECTED_VERSION" --no-document
           ruby consumer.rb
       - name: Install from npm
         run: |
           cd "$RUNNER_TEMP/consumers/npm"
           npm ci --ignore-scripts
-          npm install --no-save --ignore-scripts "packed-arena@$EXPECTED_VERSION"
+          bash "$GITHUB_WORKSPACE/release/retry.sh" npm install --no-save --ignore-scripts "packed-arena@$EXPECTED_VERSION"
           npm run test:node
       - name: Run the npm package in browsers
         if: matrix.os == 'ubuntu-latest'
@@ -88,9 +88,9 @@ jobs:
         run: |
           EXPECTED_VERSION="$(python release/versions.py show)"
           export EXPECTED_VERSION
-          gem install packed_arena --version "$EXPECTED_VERSION" --platform ruby --no-document
+          bash "$GITHUB_WORKSPACE/release/retry.sh" gem install packed_arena --version "$EXPECTED_VERSION" --platform ruby --no-document
           EXPECTED_PLATFORM=ruby ruby test/consumers/ruby/consumer.rb
-          python -m pip install --no-cache-dir --no-binary packed-arena "packed-arena==$EXPECTED_VERSION"
+          bash "$GITHUB_WORKSPACE/release/retry.sh" python -m pip install --no-cache-dir --no-binary packed-arena "packed-arena==$EXPECTED_VERSION"
           python test/consumers/python/consumer.py
 
   lucash:
