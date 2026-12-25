@@ -1,0 +1,9 @@
+# lucash.lock: lucash and lv write this file. Do not edit it.
+version = 1
+
+[[package]]
+specifier = "gh:lucash-org/lest@^0"
+version = "0.2.0"
+tag = "v0.2.0"
+commit = "f1918f22ad6723d0a1c76d8f7ae3eb2d6ea2957a"
+hash = "sha256:cac3c2f750fe7b61bf89dea5a0f5dc1e91d2f3bfcba03de039c11d5cfc0b5ede"

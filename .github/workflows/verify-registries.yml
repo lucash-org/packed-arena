@@ -92,3 +92,22 @@ jobs:
           EXPECTED_PLATFORM=ruby ruby test/consumers/ruby/consumer.rb
           python -m pip install --no-cache-dir --no-binary packed-arena "packed-arena==$EXPECTED_VERSION"
           python test/consumers/python/consumer.py
+
+  lucash:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/lucash
+      - name: Install the tagged package
+        run: |
+          version="$(python3 release/versions.py show)"
+          commit="$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/v$version" "refs/tags/v$version^{}" | tail -n 1 | cut -f 1)"
+          test -n "$commit"
+          test/consumers/lucash/run.sh "$version" "$commit"

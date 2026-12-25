@@ -1,0 +1,20 @@
+# typed: strong
+import * as arena from "gh:lucash-org/packed-arena@^0"
+
+arena.open 100000
+const domain: arena.TermId = arena.opaque(7)
+const bound: arena.TermId = arena.variable(0)
+const body: arena.TermId = arena.application(bound, domain)
+const term: arena.TermId = arena.lambda(domain, body)
+const row: arena.TermRow = arena.read(term)
+echo "${row[kind]} ${row[freeDepth]}"
+
+const free: arena.TermId = arena.variable(1)
+const shifted: arena.RewriteResult = arena.lift(free, 2, 100)
+const lifted: arena.TermRow = arena.read(shifted.term)
+echo "${lifted[left]} ${shifted[remainingFuel]}"
+
+const replaced: arena.RewriteResult = arena.substitute(body, domain, 100)
+const after: arena.TermRow = arena.read(replaced.term)
+echo "${after[left]} ${after[right]}"
+arena.close

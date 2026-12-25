@@ -16,8 +16,9 @@ A dependency-free Rust core for bounded, packed structural expression arenas. Th
 | Ruby | `gem install packed_arena` | CRuby 3.1 |
 | Python | `pip install packed-arena` | CPython 3.9 |
 | JavaScript | `npm install packed-arena` | Node.js 12.17 |
+| Lucash | `lv add gh:lucash-org/packed-arena` | Lucash 0.8.0 |
 
-One release publishes all four packages from the same Git commit with the same version.
+One release publishes every package from the same Git commit with the same version.
 
 ### Tested platforms
 
@@ -27,6 +28,7 @@ One release publishes all four packages from the same Git commit with the same v
 | Precompiled gems (Ruby 3.1 to 4.0) | Linux x86-64 and arm64 with glibc 2.28 or newer, macOS 15 and 26 on arm64 and x86-64 |
 | Python wheels (`abi3`, Python 3.9 or newer) | Linux x86-64 and arm64 with glibc 2.28 or newer, macOS arm64 and x86-64, Windows x86-64 |
 | npm package | Node.js 12.17 to 26, Chromium, Firefox, WebKit |
+| Lucash package | Linux and macOS on arm64 and x86-64 |
 
 On other platforms, `gem` and `pip` compile the source package. This needs Rust 1.85 or newer. A gem compilation also needs RubyGems 3.4 or newer, a C toolchain, and libclang. RubyGems does not check the glibc version. If Linux has glibc older than 2.17, use `gem install packed_arena --platform ruby`.
 
@@ -73,6 +75,36 @@ arena.append(0, [42, 99]);
 console.log(arena.row(0)); // [42, 99]
 arena.free();
 ```
+
+## Lucash
+
+The Lucash library is strongly typed. It uses `std:terms`, which Lucash includes, so it needs no native package.
+
+```bash
+# typed: strong
+import * as arena from "gh:lucash-org/packed-arena@^0"
+
+arena.open 100000
+const domain: arena.TermId = arena.opaque(7)
+const bound: arena.TermId = arena.variable(0)
+const body: arena.TermId = arena.application(bound, domain)
+const term: arena.TermId = arena.lambda(domain, body)
+const row: arena.TermRow = arena.read(term)
+echo "${row[kind]} ${row[freeDepth]}" # lambda 0
+
+const free: arena.TermId = arena.variable(1)
+const shifted: arena.RewriteResult = arena.lift(free, 2, 100)
+echo "${shifted[remainingFuel]}" # 99
+arena.close
+```
+
+The functions are `open`, `close`, `count`, `variable`, `opaque`, `lambda`, `application`, `lift`, `substitute`, and `read`. Each function has a contract for its arguments and its result. Lucash checks the contracts on every call, and a wrong argument stops the script with status 2 at the line of the call. An error from the arena, such as a full arena or no fuel, also stops the script with status 2. `std:terms` clamps a larger `maxDepth`, but this library rejects it.
+
+- `open` accepts 1 to 76,695,844 rows.
+- An index is 0 to 4,294,967,294. A payload, an amount, and a cutoff are 0 to 4,294,967,295.
+- `fuel` accepts 0 to 100,000,000, and `maxDepth` accepts 0 to 100.
+
+A shell has only one arena, and `std:terms` and this library share it. Do not call the library in a command substitution, because a subshell cannot use the arena.
 
 ## Ruby
 
@@ -150,6 +182,7 @@ cargo test --locked
 gem build packed_arena.gemspec --output packed_arena.gem
 gem install --local packed_arena.gem
 for test_file in test/*_test.rb; do ruby "$test_file"; done
+(cd bindings/lucash/test && lv sync && lvx lest)
 ```
 
 ## Storage benchmark
@@ -173,6 +206,8 @@ A `v*` tag starts the [release workflow](.github/workflows/release.yml). No manu
    ```
 
 4. Wait for the workflow to finish. It creates the GitHub release only after every registry serves the tested files and the installation tests pass.
+
+The tag also publishes the Lucash package, because Lucash installs packages from Git tags. This occurs before the workflow runs its tests, so tag only a commit that passed CI on `main`. If a tagged version is defective, add it to `retract` in `lucash.toml` and release a new version.
 
 The workflow tests and publishes the same files. `SHA256SUMS` and `release.json` on the GitHub release record their checksums and commit. To check the origin of a file, run `gh attestation verify FILE --repo lucash-org/packed-arena`.
 

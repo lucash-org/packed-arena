@@ -1,0 +1,140 @@
+# typed: strong
+import { describe, it, expect, run } from "gh:lucash-org/lest@^0"
+import * as arena from "../mod.lsh"
+
+function expect-broken(clause: string): boolean {
+  expect "$stderr" to-contain "breaks \`requires $clause"
+  expect "$output" to-be-empty
+}
+
+describe "contracts" do
+  it "opens only with 1 to 76695844 rows" do
+    local rows: integer = 0
+    for rows in 0 -1 76695845; do
+      run -2 { arena.open "$rows" }
+      expect-broken "maxTerms >= 1 && maxTerms <= 76695844"
+    done
+  done
+
+  it "accepts only an index whose free depth fits in 32 bits" do
+    local index: integer = 0
+    for index in -1 4294967295; do
+      run -2 {
+        arena.open 10
+        arena.variable "$index"
+      }
+      expect-broken "index >= 0 && index <= 4294967294"
+    done
+  done
+
+  it "accepts only an unsigned 32-bit payload" do
+    local value: integer = 0
+    for value in -1 4294967296; do
+      run -2 {
+        arena.open 10
+        arena.opaque "$value"
+      }
+      expect-broken "value >= 0 && value <= 4294967295"
+    done
+  done
+
+  it "rejects a negative term ID in each function" do
+    local bad: integer = -1
+    run -2 { arena.lambda "$bad" 0 }
+    expect-broken "domain >= 0"
+    run -2 { arena.lambda 0 "$bad" }
+    expect-broken "body >= 0"
+    run -2 { arena.application "$bad" 0 }
+    expect-broken "callee >= 0"
+    run -2 { arena.application 0 "$bad" }
+    expect-broken "argument >= 0"
+    run -2 { arena.read "$bad" }
+    expect-broken "term >= 0"
+    run -2 { arena.lift "$bad" 1 10 }
+    expect-broken "term >= 0"
+    run -2 { arena.substitute "$bad" 0 10 }
+    expect-broken "term >= 0"
+    run -2 { arena.substitute 0 "$bad" 10 }
+    expect-broken "replacement >= 0"
+  done
+
+  it "limits the amount and cutoff of a rewrite" do
+    local bad: integer = 0
+    for bad in -1 4294967296; do
+      run -2 { arena.lift 0 "$bad" 10 }
+      expect-broken "amount >= 0 && amount <= 4294967295"
+      run -2 { arena.lift 0 1 10 100 "$bad" }
+      expect-broken "cutoff >= 0 && cutoff <= 4294967295"
+    done
+  done
+
+  it "limits the fuel of a rewrite" do
+    local bad: integer = 0
+    for bad in -1 100000001; do
+      run -2 { arena.lift 0 1 "$bad" }
+      expect-broken "fuel >= 0 && fuel <= 100000000"
+      run -2 { arena.substitute 0 0 "$bad" }
+      expect-broken "fuel >= 0 && fuel <= 100000000"
+    done
+  done
+
+  it "limits the depth of a rewrite" do
+    local bad: integer = 0
+    for bad in -1 101; do
+      run -2 { arena.lift 0 1 10 "$bad" }
+      expect-broken "maxDepth >= 0 && maxDepth <= 100"
+      run -2 { arena.substitute 0 0 10 "$bad" }
+      expect-broken "maxDepth >= 0 && maxDepth <= 100"
+    done
+  done
+done
+
+function expect-arena-error(message: string): boolean {
+  expect "$stderr" to-contain "$message"
+  expect "$stderr" not to-contain "breaks"
+  expect "$output" to-be-empty
+}
+
+describe "arena errors" do
+  it "reports an ID that is not in the arena" do
+    run -2 {
+      arena.open 10
+      arena.read 5
+    }
+    expect-arena-error "packed row ID out of range"
+  done
+
+  it "reports a full arena" do
+    run -2 {
+      arena.open 1
+      const first: arena.TermId = arena.opaque(1)
+      const second: arena.TermId = arena.opaque(2)
+      echo "not reached $first $second"
+    }
+    expect-arena-error "row limit exceeded"
+  done
+
+  it "reports a second open" do
+    run -2 {
+      arena.open 1
+      arena.open 1
+    }
+    expect-arena-error "arena already open"
+  done
+
+  it "reports a closed arena" do
+    run -2 { arena.count }
+    expect "$stderr" not to-be-empty
+    expect "$stderr" not to-contain "breaks"
+  done
+
+  it "reports fuel that is used up" do
+    run -2 {
+      arena.open 100
+      const free: arena.TermId = arena.variable(1)
+      const shifted: arena.RewriteResult = arena.lift(free, 1, 0)
+      echo "not reached ${shifted[term]}"
+    }
+    expect-arena-error "structural fuel exhausted"
+  done
+done
