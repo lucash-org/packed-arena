@@ -6,7 +6,9 @@
 [![npm](https://img.shields.io/npm/v/packed-arena)](https://www.npmjs.com/package/packed-arena)
 [![CI](https://github.com/lucash-org/packed-arena/actions/workflows/ci.yml/badge.svg)](https://github.com/lucash-org/packed-arena/actions/workflows/ci.yml)
 
-Bounded, packed structural expression arenas for Lucash, Rust, Ruby, Python, and JavaScript.
+Bounded, packed arenas for structural expressions (Lucash, Rust, Ruby, Python, and JavaScript) and [dense floating-point rows](#floating-point-rows-rust-and-ruby) (Rust and Ruby).
+
+For repeated numeric aggregation, the Ruby binding supports sums, weighted sums, and dot products across selected rows. See the [numeric rows benchmark](#numeric-rows-benchmark) and [Classifier's published Bayes inference comparison](https://github.com/cardmagic/classifier/blob/v3.3.0/docs/packed-inference.md#experimental-comparison) for a real application of the row API.
 
 The library originated in [Lucash](https://github.com/lucash-org/lucash)'s `std:terms`, and the Lucash package uses that module. The Ruby, Python, and WebAssembly bindings use one dependency-free Rust core. The fixed arena stores immutable rows of seven unsigned 32-bit words instead of one object per expression. The optional segmented compact layout uses four words for common rows and a lossless seven-word escape for wider rows. Both return exact original logical fields and stable IDs; the default stays fixed. The Ruby gem uses fixed storage; Rust, Python, and WebAssembly also offer optional compact storage. Deep rewrites are available from Rust and WebAssembly. This is a structural library, not a type checker, proof checker or general-purpose garbage collector.
 
