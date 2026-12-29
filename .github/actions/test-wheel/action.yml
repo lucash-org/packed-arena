@@ -1,0 +1,41 @@
+name: Test the packaged Python wheel on supported Python versions
+description: Test the packaged Python wheel on supported Python versions
+inputs:
+  artifact-os:
+    description: Operating system in the wheel artifact name
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: dist-pypi-${{ inputs.artifact-os }}
+        path: dist
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.9'
+    - name: Install and test the wheel on Python 3.9
+      shell: bash
+      run: |
+        EXPECTED_VERSION="$(python release/versions.py show)"
+        export EXPECTED_VERSION
+        python -m venv "$RUNNER_TEMP/wheel-3.9"
+        if [ "$RUNNER_OS" = Windows ]; then scripts=Scripts; else scripts=bin; fi
+        python="$RUNNER_TEMP/wheel-3.9/$scripts/python"
+        "$python" -m pip install --no-index --find-links dist/pypi --only-binary :all: packed-arena
+        "$python" -m unittest discover -s bindings/python/tests -v
+        "$python" test/consumers/python/consumer.py
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.15'
+    - name: Install and test the wheel on Python 3.15
+      shell: bash
+      run: |
+        EXPECTED_VERSION="$(python release/versions.py show)"
+        export EXPECTED_VERSION
+        python -m venv "$RUNNER_TEMP/wheel-3.15"
+        if [ "$RUNNER_OS" = Windows ]; then scripts=Scripts; else scripts=bin; fi
+        python="$RUNNER_TEMP/wheel-3.15/$scripts/python"
+        "$python" -m pip install --no-index --find-links dist/pypi --only-binary :all: packed-arena
+        "$python" -m unittest discover -s bindings/python/tests -v
+        "$python" test/consumers/python/consumer.py

@@ -48,20 +48,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/rust
-      - name: Test the core on the pinned and the oldest supported compilers
-        run: |
-          RUSTFLAGS="-D warnings" cargo test --locked
-          oldest="$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)"
-          rustup toolchain install "$oldest" --profile minimal --no-self-update
-          cargo "+$oldest" test --locked --target-dir target/oldest
+      - uses: ./.github/actions/test-core
 
   bindings-oldest-rust:
     runs-on: ubuntu-latest
@@ -137,7 +131,6 @@ jobs:
         include:
           - { platform: x86_64-linux-gnu, os: ubuntu-22.04 }
           - { platform: aarch64-linux-gnu, os: ubuntu-22.04-arm }
-          - { platform: arm64-darwin, os: macos-15 }
           - { platform: x86_64-darwin, os: macos-15-intel }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -147,59 +140,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/rust
-      - name: Link for glibc 2.17
-        if: runner.os == 'Linux'
-        run: |
-          python3 -m venv "$RUNNER_TEMP/zig"
-          "$RUNNER_TEMP/zig/bin/pip" install cargo-zigbuild==0.25.1 ziglang==0.17.1
-          mkdir "$RUNNER_TEMP/linker"
-          cp release/gcc-for-old-glibc.sh "$RUNNER_TEMP/linker/gcc"
-          ln -s "$RUNNER_TEMP/zig/bin/cargo-zigbuild" "$RUNNER_TEMP/linker/cargo-zigbuild"
-          echo "$RUNNER_TEMP/linker" >> "$GITHUB_PATH"
-          zig="$("$RUNNER_TEMP/zig/bin/python" -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).with_name("zig"))')"
-          "$zig" version
-          echo "CARGO_ZIGBUILD_ZIG_PATH=$zig" >> "$GITHUB_ENV"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/build-native-gem
         with:
-          name: dist-rubygems-source
-          path: dist
-      - uses: ./.github/actions/build-extension
-        with:
-          ruby-version: '3.1'
-          rubygems: '3.6.9'
-      - uses: ./.github/actions/build-extension
-        with:
-          ruby-version: '3.2'
-      - uses: ./.github/actions/build-extension
-        with:
-          ruby-version: '3.3'
-      - uses: ./.github/actions/build-extension
-        with:
-          ruby-version: '3.4'
-      - uses: ./.github/actions/build-extension
-        with:
-          ruby-version: '4.0'
-      - name: Require only glibc 2.17
-        if: runner.os == 'Linux'
-        run: |
-          for library in native/*/*.so; do
-            newest="$(objdump -T "$library" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1)"
-            echo "$library $newest"
-            test "$(printf '%s\n' GLIBC_2.17 "$newest" | sort -V | tail -n 1)" = GLIBC_2.17
-          done
-      - name: Assemble the precompiled gem
-        env:
-          PLATFORM: ${{ matrix.platform }}
-        run: |
-          source_gem="$(ls dist/rubygems/*.gem)"
-          mv "$source_gem" "$RUNNER_TEMP/source.gem"
-          ruby release/native_gem.rb "$RUNNER_TEMP/source.gem" "$PLATFORM" dist/rubygems native/*/*
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: dist-rubygems-${{ matrix.platform }}
-          path: dist/
-          if-no-files-found: error
+          platform: ${{ matrix.platform }}
 
   native-gem-test:
     needs: native-gem
@@ -209,7 +152,6 @@ jobs:
         include:
           - { platform: x86_64-linux-gnu, os: ubuntu-latest }
           - { platform: aarch64-linux-gnu, os: ubuntu-24.04-arm }
-          - { platform: arm64-darwin, os: macos-26 }
           - { platform: x86_64-darwin, os: macos-26-intel }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -217,41 +159,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/test-native-gems
         with:
-          name: dist-rubygems-${{ matrix.platform }}
-          path: dist
-      - uses: ./.github/actions/test-native-gem
-        with:
-          ruby-version: '3.1'
           platform: ${{ matrix.platform }}
-      - uses: ./.github/actions/test-native-gem
-        with:
-          ruby-version: '3.2'
-          platform: ${{ matrix.platform }}
-      - uses: ./.github/actions/test-native-gem
-        with:
-          ruby-version: '3.3'
-          platform: ${{ matrix.platform }}
-      - uses: ./.github/actions/test-native-gem
-        with:
-          ruby-version: '3.4'
-          platform: ${{ matrix.platform }}
-      - uses: ./.github/actions/test-native-gem
-        with:
-          ruby-version: '4.0'
-          platform: ${{ matrix.platform }}
-      - name: Test on Debian 10, which has glibc 2.28
-        if: runner.os == 'Linux'
-        env:
-          EXPECTED_PLATFORM: ${{ matrix.platform }}
-        run: |
-          EXPECTED_VERSION="$(python3 release/versions.py show)"
-          export EXPECTED_VERSION
-          docker run --rm --env EXPECTED_VERSION --env EXPECTED_PLATFORM --volume "$PWD:/work:ro" --workdir /work ruby:3.1-buster sh -ec '
-            gem install --local "dist/rubygems/packed_arena-$EXPECTED_VERSION-$EXPECTED_PLATFORM.gem" --no-document
-            for test_file in test/*_test.rb test/consumers/ruby/consumer.rb; do ruby "$test_file"; done
-          '
 
   wheel:
     strategy:
@@ -320,43 +230,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-latest]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: ./.github/actions/test-wheel
         with:
-          name: dist-pypi-${{ matrix.os }}
-          path: dist
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.9'
-      - name: Install and test the wheel on Python 3.9
-        run: |
-          EXPECTED_VERSION="$(python release/versions.py show)"
-          export EXPECTED_VERSION
-          python -m venv "$RUNNER_TEMP/wheel-3.9"
-          if [ "$RUNNER_OS" = Windows ]; then scripts=Scripts; else scripts=bin; fi
-          python="$RUNNER_TEMP/wheel-3.9/$scripts/python"
-          "$python" -m pip install --no-index --find-links dist/pypi --only-binary :all: packed-arena
-          "$python" -m unittest discover -s bindings/python/tests -v
-          "$python" test/consumers/python/consumer.py
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15'
-      - name: Install and test the wheel on Python 3.15
-        run: |
-          EXPECTED_VERSION="$(python release/versions.py show)"
-          export EXPECTED_VERSION
-          python -m venv "$RUNNER_TEMP/wheel-3.15"
-          if [ "$RUNNER_OS" = Windows ]; then scripts=Scripts; else scripts=bin; fi
-          python="$RUNNER_TEMP/wheel-3.15/$scripts/python"
-          "$python" -m pip install --no-index --find-links dist/pypi --only-binary :all: packed-arena
-          "$python" -m unittest discover -s bindings/python/tests -v
-          "$python" test/consumers/python/consumer.py
+          artifact-os: ${{ matrix.os }}
 
   sdist-test:
     needs: sdist
@@ -505,10 +388,47 @@ jobs:
       - name: Install the package in a new project
         run: test/consumers/lucash/run-local.sh
 
+  # Keep the actual macOS 15 ARM64 consumer and native-gem producer on
+  # one hosted runner. Upload the Ruby artifact before downloading the wheel
+  # so the release artifact inventory remains disjoint.
+  arm64-macos-15:
+    needs: [source-gem, wheel]
+    runs-on: macos-15
+    timeout-minutes: 65
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-native-gem
+        with:
+          platform: arm64-darwin
+      - uses: ./.github/actions/test-wheel
+        with:
+          artifact-os: macos-15
+
+  # macos-latest currently resolves to macOS 26 ARM64. Make that version
+  # explicit here to preserve the exact native-gem consumer target.
+  arm64-macos-26:
+    needs: arm64-macos-15
+    runs-on: macos-26
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test-core
+      - uses: ./.github/actions/test-native-gems
+        with:
+          platform: arm64-darwin
+
   release-files:
     needs:
       - lint
       - core
+      - arm64-macos-15
+      - arm64-macos-26
       - bindings-oldest-rust
       - crate
       - source-gem
