@@ -1,0 +1,13 @@
+name: Test the Rust core on supported compilers
+description: Test the Rust core on supported compilers
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/rust
+    - name: Test the core on the pinned and the oldest supported compilers
+      shell: bash
+      run: |
+        RUSTFLAGS="-D warnings" cargo test --locked
+        oldest="$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)"
+        rustup toolchain install "$oldest" --profile minimal --no-self-update
+        cargo "+$oldest" test --locked --target-dir target/oldest

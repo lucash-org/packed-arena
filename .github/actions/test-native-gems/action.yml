@@ -1,0 +1,45 @@
+name: Test the packaged native Ruby gem on all supported Ruby versions
+description: Test the packaged native Ruby gem on all supported Ruby versions
+inputs:
+  platform:
+    description: Gem platform
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: dist-rubygems-${{ inputs.platform }}
+        path: dist
+    - uses: ./.github/actions/test-native-gem
+      with:
+        ruby-version: '3.1'
+        platform: ${{ inputs.platform }}
+    - uses: ./.github/actions/test-native-gem
+      with:
+        ruby-version: '3.2'
+        platform: ${{ inputs.platform }}
+    - uses: ./.github/actions/test-native-gem
+      with:
+        ruby-version: '3.3'
+        platform: ${{ inputs.platform }}
+    - uses: ./.github/actions/test-native-gem
+      with:
+        ruby-version: '3.4'
+        platform: ${{ inputs.platform }}
+    - uses: ./.github/actions/test-native-gem
+      with:
+        ruby-version: '4.0'
+        platform: ${{ inputs.platform }}
+    - name: Test on Debian 10, which has glibc 2.28
+      if: runner.os == 'Linux'
+      env:
+        EXPECTED_PLATFORM: ${{ inputs.platform }}
+      shell: bash
+      run: |
+        EXPECTED_VERSION="$(python3 release/versions.py show)"
+        export EXPECTED_VERSION
+        docker run --rm --env EXPECTED_VERSION --env EXPECTED_PLATFORM --volume "$PWD:/work:ro" --workdir /work ruby:3.1-buster sh -ec '
+          gem install --local "dist/rubygems/packed_arena-$EXPECTED_VERSION-$EXPECTED_PLATFORM.gem" --no-document
+          for test_file in test/*_test.rb test/consumers/ruby/consumer.rb; do ruby "$test_file"; done
+        '
