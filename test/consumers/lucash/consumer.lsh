@@ -1,5 +1,5 @@
 # typed: strong
-import * as arena from "gh:lucash-org/packed-arena@^0"
+import * as arena from "../../../bindings/lucash/mod.lsh"
 
 arena.open 100000
 const domain: arena.TermId = arena.opaque(7)
