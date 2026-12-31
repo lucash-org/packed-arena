@@ -1,0 +1,9 @@
+# lucash.lock: lucash and lv write this file. Do not edit it.
+version = 1
+
+[[package]]
+specifier = "gh:lucash-org/packed-arena@^0"
+version = "0.3.0"
+tag = "v0.3.0"
+commit = "0058dcefdbc6228bb2e9894d85842a0eec3292aa"
+hash = "sha256:1abb1ceecdc7027c096fa6cbd46c121efe657ee38142151eefe0e0e3568f52c1"

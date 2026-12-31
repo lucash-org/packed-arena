@@ -1,0 +1,7 @@
+# Resolve the published-package import while statically checking consumer.lsh.
+# run.sh still creates a separate temporary manifest pinned to its test version.
+[types]
+level = "strong"
+
+[dependencies]
+packed-arena = "gh:lucash-org/packed-arena@^0"

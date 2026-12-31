@@ -5,6 +5,7 @@ version="$1"
 commit="$2"
 source="$(cd "$(dirname "$0")" && pwd)"
 project="$(mktemp -d)"
+readonly version commit source project
 trap 'rm -rf "$project"' EXIT
 export LUCASH_CACHE="$project/cache"
 
@@ -18,6 +19,7 @@ grep -Fx "commit = \"$commit\"" lucash.lock
 lsc --level strong consumer.lsh
 
 output="$(lucash consumer.lsh)"
+readonly output
 if [[ "$output" != $'lambda 0\n3 99\n0 0' ]]; then
   printf 'unexpected output:\n%s\n' "$output" >&2
   exit 1
@@ -25,7 +27,9 @@ fi
 
 sed 's/arena.lift(free, 2, 100)/arena.lift(free, -1, 100)/' consumer.lsh > broken.lsh
 code=0
+declare -i code
 error="$(lucash broken.lsh 2>&1 >/dev/null)" || code=$?
+readonly error
 if [[ "$code" != 2 || "$error" != *'breaks `requires amount >= 0'* ]]; then
   printf 'the contract did not stop a wrong call (status %s):\n%s\n' "$code" "$error" >&2
   exit 1
