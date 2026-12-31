@@ -33,6 +33,31 @@ class RetryTest(unittest.TestCase):
     def test_the_last_failure_keeps_its_status(self):
         self.assertEqual((7, ["two words"] * 3), self.run_until(4))
 
+    def test_invalid_overrides_do_not_run_the_command(self):
+        for variable, values in {
+            "RETRY_ATTEMPTS": ["0", "-1", "01", "1+2", "1000000000", "a[$(echo INJECTED >&2)]"],
+            "RETRY_PAUSE": ["-1", "--help", "soon"],
+        }.items():
+            for value in values:
+                with self.subTest(variable=variable, value=value):
+                    env = {"PATH": "/usr/bin:/bin", "RETRY_ATTEMPTS": "1", "RETRY_PAUSE": "0"}
+                    env[variable] = value
+                    result = subprocess.run(
+                        ["bash", str(RETRY), "echo", "COMMAND_RAN"],
+                        env=env, check=False, capture_output=True, text=True,
+                    )
+                    self.assertEqual(2, result.returncode)
+                    self.assertIn(variable, result.stderr)
+                    self.assertNotIn("INJECTED", result.stderr)
+                    self.assertNotIn("COMMAND_RAN", result.stdout)
+
+    def test_a_missing_command_fails(self):
+        result = subprocess.run(
+            ["bash", str(RETRY)], env={"PATH": "/usr/bin:/bin"},
+            check=False, capture_output=True, text=True,
+        )
+        self.assertEqual(2, result.returncode)
+
 
 class VerifyWorkflowTest(unittest.TestCase):
     def test_every_registry_install_tries_again(self):

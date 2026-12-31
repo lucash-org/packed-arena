@@ -10,8 +10,10 @@ trap 'rm -rf "$project"' EXIT
 export LUCASH_CACHE="$project/cache"
 
 cd "$project"
-sed "s/packed-arena@[^\"]*/packed-arena@=$version/" "$source/consumer.lsh" > consumer.lsh
-grep -F "gh:lucash-org/packed-arena@=$version\"" consumer.lsh
+# The checked-in fixture imports current source for static analysis. Materialize
+# the identical fixture against the exact published version for registry testing.
+sed "s|^import \* as arena from \"../../../bindings/lucash/mod.lsh\"$|import * as arena from \"gh:lucash-org/packed-arena@=$version\"|" "$source/consumer.lsh" > consumer.lsh
+grep -Fx "import * as arena from \"gh:lucash-org/packed-arena@=$version\"" consumer.lsh
 printf '[dependencies]\npacked-arena = "gh:lucash-org/packed-arena@=%s"\n' "$version" > lucash.toml
 lv sync
 grep -Fx "version = \"$version\"" lucash.lock
